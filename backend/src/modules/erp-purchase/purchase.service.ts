@@ -1423,7 +1423,33 @@ export const purchaseService = {
     const [systemRows, uploadedRows] = await Promise.all([
       prisma.erpPurchaseOrder.findMany({
         include: {
-          purchaseRequest: { select: { project: { select: { id: true, name: true } } } },
+          purchaseRequest: {
+            select: {
+              prNumber: true,
+              project: { select: { id: true, name: true, statusCode: true, isActive: true } },
+              lines: {
+                select: { materialId: true, itemName: true, itemCode: true, categoryCode: true },
+              },
+            },
+          },
+          items: {
+            orderBy: { sortOrder: 'asc' },
+            select: {
+              id: true,
+              materialId: true,
+              itemName: true,
+              brand: true,
+              unitCode: true,
+              size: true,
+              hsnCode: true,
+              orderedQty: true,
+              rate: true,
+              amount: true,
+              material: {
+                select: { name: true, itemCode: true, categoryCode: true, brand: true, size: true },
+              },
+            },
+          },
         },
         orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
       }),
@@ -1435,29 +1461,70 @@ export const purchaseService = {
     const projectIds = [
       ...new Set(systemRows.map((r) => r.projectId).filter((id): id is string => !!id)),
     ];
-    const projects = projectIds.length
-      ? await prisma.erpProject.findMany({
-          where: { id: { in: projectIds } },
-          select: { id: true, name: true },
-        })
-      : [];
-    const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+    const [projects, categories] = await Promise.all([
+      projectIds.length
+        ? prisma.erpProject.findMany({
+            where: { id: { in: projectIds } },
+            select: { id: true, name: true, statusCode: true, isActive: true },
+          })
+        : Promise.resolve([]),
+      prisma.systemLookup.findMany({
+        where: { category: 'INVENTORY_CATEGORY' },
+        select: { code: true, label: true },
+      }),
+    ]);
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const categoryLabelByCode = new Map(categories.map((c) => [c.code, c.label]));
 
-    const system = systemRows.map((r) => ({
-      source: 'SYSTEM' as const,
-      id: r.id,
-      poNumber: r.poNumber,
-      vendorName: r.vendorName,
-      orderDate: r.orderDate,
-      status: r.status,
-      totalAmount: r.totalAmount,
-      projectName: r.purchaseRequest?.project?.name ?? (r.projectId ? projectNameById.get(r.projectId) ?? null : null),
-      fileUrl: null,
-      fileName: null,
-      mimeType: null,
-      remarks: r.remarks,
-      createdAt: r.createdAt,
-    }));
+    const system = systemRows.map((r) => {
+      const project =
+        r.purchaseRequest?.project ?? (r.projectId ? projectById.get(r.projectId) ?? null : null);
+      const prLines = r.purchaseRequest?.lines ?? [];
+      const lines = r.items.map((it) => {
+        const prLine =
+          (it.materialId ? prLines.find((l) => l.materialId === it.materialId) : undefined) ??
+          prLines.find((l) => l.itemName.trim().toLowerCase() === it.itemName.trim().toLowerCase());
+        const categoryCode = it.material?.categoryCode || prLine?.categoryCode || null;
+        return {
+          id: it.id,
+          materialId: it.materialId,
+          itemName: it.itemName,
+          materialName: it.material?.name ?? null,
+          itemCode: it.material?.itemCode || prLine?.itemCode || null,
+          categoryCode,
+          categoryName: categoryCode
+            ? categoryLabelByCode.get(categoryCode) ?? categoryCode.replace(/_/g, ' ')
+            : null,
+          brand: it.brand || it.material?.brand || null,
+          size: it.size || it.material?.size || null,
+          unitCode: it.unitCode,
+          hsnCode: it.hsnCode,
+          qty: Number(it.orderedQty),
+          rate: it.rate == null ? null : Number(it.rate),
+          amount: it.amount == null ? null : Number(it.amount),
+        };
+      });
+      return {
+        source: 'SYSTEM' as const,
+        id: r.id,
+        poNumber: r.poNumber,
+        vendorName: r.vendorName,
+        orderDate: r.orderDate,
+        status: r.status,
+        totalAmount: r.totalAmount,
+        projectId: project?.id ?? r.projectId ?? null,
+        projectName: project?.name ?? null,
+        projectStatus: project?.statusCode ?? null,
+        projectActive: project?.isActive ?? null,
+        prNumber: r.purchaseRequest?.prNumber ?? null,
+        lines,
+        fileUrl: null,
+        fileName: null,
+        mimeType: null,
+        remarks: r.remarks,
+        createdAt: r.createdAt,
+      };
+    });
 
     const uploaded = uploadedRows.map((r) => ({
       source: 'UPLOADED' as const,
