@@ -160,7 +160,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
         final m = Map<String, dynamic>.from(l as Map);
         final id = m['id']?.toString() ?? '';
         _rateCtrls[id] = TextEditingController();
-        _brandCtrls[id] = TextEditingController(text: m['brand']?.toString() ?? '');
+        _brandCtrls[id] = TextEditingController();
       }
       final vendor = data['vendor'];
       if (vendor is Map) {
@@ -445,7 +445,8 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                   TextField(
                                     controller: _nameCtrl,
                                     decoration: const InputDecoration(
-                                      labelText: 'Company name *',
+                                      labelText: 'Company Name - Contact Person Name - Mobile Number *',
+                                      hintText: 'e.g. ABC Traders - Rajesh Shah - 9876543210',
                                       border: OutlineInputBorder(),
                                     ),
                                   ),
@@ -545,9 +546,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                               controller: _brandCtrls[id],
                                               decoration: InputDecoration(
                                                 labelText: 'Brand for ${m['itemName']} *',
-                                                hintText: brandVal != null && brandVal.isNotEmpty
-                                                    ? brandVal
-                                                    : 'Brand / make you are quoting',
+                                                hintText: 'Brand / make you are quoting',
                                                 border: const OutlineInputBorder(),
                                               ),
                                               textCapitalization: TextCapitalization.words,
