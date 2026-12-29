@@ -171,6 +171,24 @@ class AdminWorkforceBloc
 
   final AdminRepository _adminRepository;
 
+  static int _compareEmpCodes(String? aCode, int aId, String? bCode, int bId) {
+    final ac = (aCode ?? '').trim();
+    final bc = (bCode ?? '').trim();
+    if (ac.isEmpty && bc.isEmpty) return aId.compareTo(bId);
+    if (ac.isEmpty) return 1;
+    if (bc.isEmpty) return -1;
+    final byCode = _naturalCompare(ac, bc);
+    if (byCode != 0) return byCode;
+    return aId.compareTo(bId);
+  }
+
+  static int _naturalCompare(String a, String b) {
+    final aNum = int.tryParse(a);
+    final bNum = int.tryParse(b);
+    if (aNum != null && bNum != null) return aNum.compareTo(bNum);
+    return a.toLowerCase().compareTo(b.toLowerCase());
+  }
+
   Future<void> _fetchData(
     Emitter<AdminWorkforceState> emit, {
     required int page,
@@ -185,7 +203,19 @@ class AdminWorkforceBloc
         status: status.isEmpty ? null : status,
       );
 
-      final items = (res['items'] as List? ?? []).cast<EmployeeProfile>();
+      final items = List<EmployeeProfile>.from(
+        (res['items'] as List? ?? []).cast<EmployeeProfile>(),
+      )..sort((a, b) {
+          if (a.isSystemAdminAccount != b.isSystemAdminAccount) {
+            return a.isSystemAdminAccount ? 1 : -1;
+          }
+          return _compareEmpCodes(
+            a.generalInfo?.employeeCode,
+            a.id,
+            b.generalInfo?.employeeCode,
+            b.id,
+          );
+        });
       final total = res['total'] as int? ?? 0;
 
       emit(state.copyWith(

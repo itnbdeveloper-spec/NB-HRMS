@@ -6,6 +6,7 @@ import type { CreateUserInput, UpdateUserInput } from './types';
 import { buildCredentialView } from './credentials.util';
 import { encryptPasswordForAdmin } from '../../utils/passwordCrypto';
 import { passwordFromBirthDate } from '../../utils/dobPassword';
+import { compareEmployeeCodes } from '../../utils/employeeSort';
 import { clearLoginLock, loadLocksByUserIds, lockSummary } from '../auth/loginLock.service';
 import { isAdminRole, isSuperAdminRole, isSystemAdminRole, invalidateUserRoleCache } from '../auth/permissions-map';
 import { notifyRolePermissionsUpdated } from './permission.service';
@@ -36,6 +37,7 @@ export const userService = {
     if (filters.isActive !== undefined) {
       whereConditions.push({ isActive: filters.isActive });
     }
+    whereConditions.push({ deletedAt: null });
 
     if (!isSuperAdmin) {
       // Strictly exclude superadmin role & username
@@ -127,10 +129,21 @@ export const userService = {
           },
         },
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ employeeId: 'asc' }, { username: 'asc' }],
     });
     const locks = await loadLocksByUserIds(rows.map((u) => u.id));
-    return rows.map((u) => ({ ...u, ...(locks[u.id] ?? lockSummary({ stage: 0, fails: 0, lockedUntil: null, blockedAt: null })) }));
+    const mapped = rows.map((u) => ({ ...u, ...(locks[u.id] ?? lockSummary({ stage: 0, fails: 0, lockedUntil: null, blockedAt: null })) }));
+    mapped.sort((a, b) => {
+      const byEmp = compareEmployeeCodes(
+        a.employee?.generalInfo?.employeeCode,
+        a.employeeId,
+        b.employee?.generalInfo?.employeeCode,
+        b.employeeId,
+      );
+      if (byEmp !== 0) return byEmp;
+      return String(a.username ?? '').localeCompare(String(b.username ?? ''));
+    });
+    return mapped;
   },
 
   async getCredentials(
@@ -405,7 +418,7 @@ export const userService = {
 
   async softDelete(id: string, requesterId: string) {
     if (id === requesterId) {
-      return { error: 'Cannot deactivate your own account', status: 400 } as const;
+      return { error: 'Cannot delete your own account', status: 400 } as const;
     }
 
     const user = await prisma.user.findUnique({
@@ -422,20 +435,23 @@ export const userService = {
 
     // HIERARCHY ENFORCEMENT:
     if (isSuperAdminRole(user.role?.name)) {
-      return { error: 'Forbidden: Cannot deactivate a Superadmin account', status: 403 } as const;
+      return { error: 'Forbidden: Cannot delete a Superadmin account', status: 403 } as const;
     }
     if (isSystemAdminRole(user.role?.name) && !isRequesterSuperAdmin) {
-      return { error: 'Forbidden: Only Superadmin can deactivate Admin accounts', status: 403 } as const;
+      return { error: 'Forbidden: Only Superadmin can delete Admin accounts', status: 403 } as const;
+    }
+    if (user.deletedAt) {
+      return { error: 'User is already deleted', status: 400 } as const;
     }
 
     await prisma.user.update({
       where: { id },
-      data:  { isActive: false, updatedBy: requesterId },
+      data:  { isActive: false, deletedAt: new Date(), updatedBy: requesterId },
     });
 
     await invalidateSession(id, user.roleId);
 
-    return { message: 'User deactivated' };
+    return { message: 'User deleted' };
   },
 
   async unblockLogin(id: string, requesterId: string) {

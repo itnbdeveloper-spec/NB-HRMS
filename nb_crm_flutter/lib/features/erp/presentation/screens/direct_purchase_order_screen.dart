@@ -24,7 +24,8 @@ class DirectPurchaseOrderScreen extends StatefulWidget {
   const DirectPurchaseOrderScreen({super.key});
 
   @override
-  State<DirectPurchaseOrderScreen> createState() => _DirectPurchaseOrderScreenState();
+  State<DirectPurchaseOrderScreen> createState() =>
+      _DirectPurchaseOrderScreenState();
 }
 
 class _LineDraft {
@@ -37,7 +38,12 @@ class _LineDraft {
     this.size,
     this.qty = 1,
     this.rate = 0,
-  });
+  }) : nameCtrl = TextEditingController(text: itemName),
+       nameFocus = FocusNode(),
+       unitCtrl = TextEditingController(text: unitCode ?? ''),
+       unitFocus = FocusNode(),
+       qtyCtrl = TextEditingController(text: qty > 0 ? qty.toString() : ''),
+       rateCtrl = TextEditingController(text: rate > 0 ? rate.toString() : '');
 
   String? materialId;
   String? itemCode;
@@ -47,20 +53,241 @@ class _LineDraft {
   String? size;
   double qty;
   double rate;
+  final TextEditingController nameCtrl;
+  final FocusNode nameFocus;
+  final TextEditingController unitCtrl;
+  final FocusNode unitFocus;
+  final TextEditingController qtyCtrl;
+  final TextEditingController rateCtrl;
 
   double get amount => double.parse((qty * rate).toStringAsFixed(2));
 
+  void syncFromMaterial({
+    required String name,
+    String? materialId,
+    String? itemCode,
+    String? unitCode,
+    String? brand,
+  }) {
+    this.materialId = materialId;
+    this.itemCode = itemCode;
+    itemName = name;
+    this.unitCode = unitCode;
+    this.brand = brand;
+    nameCtrl.text = name;
+    unitCtrl.text = unitCode ?? '';
+  }
+
+  void dispose() {
+    nameCtrl.dispose();
+    nameFocus.dispose();
+    unitCtrl.dispose();
+    unitFocus.dispose();
+    qtyCtrl.dispose();
+    rateCtrl.dispose();
+  }
+
   Map<String, dynamic> toJson() => {
-        'materialId': materialId,
-        'itemCode': itemCode,
-        'itemName': itemName,
-        'brand': brand,
-        'unitCode': unitCode,
-        'size': size,
-        'qty': qty,
-        'rate': rate,
-        'amount': amount,
-      };
+    'materialId': materialId,
+    'itemCode': itemCode,
+    'itemName': itemName,
+    'brand': brand,
+    'unitCode': unitCode,
+    'size': size,
+    'qty': qty,
+    'rate': rate,
+    'amount': amount,
+  };
+}
+
+class _DbSuggestField extends StatefulWidget {
+  const _DbSuggestField({
+    required this.controller,
+    required this.focusNode,
+    required this.labelText,
+    required this.options,
+    this.validator,
+    this.onChanged,
+    this.onSelected,
+    this.maxLines = 1,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String labelText;
+  final List<String> options;
+  final String? Function(String?)? validator;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSelected;
+  final int maxLines;
+
+  @override
+  State<_DbSuggestField> createState() => _DbSuggestFieldState();
+}
+
+class _DbSuggestFieldState extends State<_DbSuggestField> {
+  @override
+  void initState() {
+    super.initState();
+    widget.focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DbSuggestField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_onFocusChange);
+      widget.focusNode.addListener(_onFocusChange);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.focusNode.removeListener(_onFocusChange);
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (!widget.focusNode.hasFocus) return;
+    // RawAutocomplete rebuilds options when the controller notifies. Focusing
+    // an empty field should still open the suggestion list for arrow keys.
+    final value = widget.controller.value;
+    widget.controller.value = value.copyWith(
+      composing: const TextRange(start: 0, end: 0),
+    );
+    widget.controller.value = value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RawAutocomplete<String>(
+      textEditingController: widget.controller,
+      focusNode: widget.focusNode,
+      optionsBuilder: (text) {
+        final q = text.text.trim().toLowerCase();
+        final unique = <String>{};
+        for (final o in widget.options) {
+          final v = o.trim();
+          if (v.isEmpty) continue;
+          if (q.isEmpty || v.toLowerCase().contains(q)) unique.add(v);
+        }
+        return unique.take(12);
+      },
+      displayStringForOption: (o) => o,
+      onSelected: (v) {
+        widget.controller.text = v;
+        widget.controller.selection = TextSelection.collapsed(offset: v.length);
+        widget.onSelected?.call(v);
+        widget.onChanged?.call(v);
+      },
+      fieldViewBuilder: (ctx, ctrl, focus, onSubmit) {
+        return TextFormField(
+          controller: ctrl,
+          focusNode: focus,
+          maxLines: widget.maxLines,
+          decoration: InputDecoration(
+            labelText: widget.labelText,
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+          validator: widget.validator,
+          onChanged: widget.onChanged,
+          onFieldSubmitted: (_) => onSubmit(),
+        );
+      },
+      optionsViewBuilder: (ctx, onSelectedOpt, opts) {
+        return _DbSuggestOptionsView(
+          options: opts.toList(),
+          onSelected: onSelectedOpt,
+        );
+      },
+    );
+  }
+}
+
+class _DbSuggestOptionsView extends StatefulWidget {
+  const _DbSuggestOptionsView({
+    required this.options,
+    required this.onSelected,
+  });
+
+  final List<String> options;
+  final AutocompleteOnSelected<String> onSelected;
+
+  @override
+  State<_DbSuggestOptionsView> createState() => _DbSuggestOptionsViewState();
+}
+
+class _DbSuggestOptionsViewState extends State<_DbSuggestOptionsView> {
+  final _scroll = ScrollController();
+  final _highlightKey = GlobalKey();
+  int _lastHighlight = -1;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _ensureHighlightVisible(int index) {
+    if (index == _lastHighlight) return;
+    _lastHighlight = index;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _highlightKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx, alignment: 0.45);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = widget.options;
+    if (list.isEmpty) return const SizedBox.shrink();
+    final highlighted = AutocompleteHighlightedOption.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final highlightFill = isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : const Color(0xFF0F172A).withValues(alpha: 0.07);
+    _ensureHighlightVisible(highlighted);
+
+    return Align(
+      alignment: Alignment.topLeft,
+      child: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(10),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220, maxWidth: 420),
+          child: ListView.builder(
+            controller: _scroll,
+            padding: EdgeInsets.zero,
+            shrinkWrap: true,
+            itemCount: list.length,
+            itemBuilder: (_, i) {
+              final v = list[i];
+              final isHighlighted = i == highlighted;
+              return Material(
+                key: isHighlighted ? _highlightKey : null,
+                color: isHighlighted ? highlightFill : Colors.transparent,
+                child: ListTile(
+                  dense: true,
+                  title: Text(
+                    v,
+                    style: TextStyle(
+                      fontWeight: isHighlighted
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                  onTap: () => widget.onSelected(v),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
@@ -78,6 +305,12 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
   final _freightAmtCtrl = TextEditingController();
   final _deliveryCtrl = TextEditingController();
   final _warrantyCtrl = TextEditingController();
+  final _nameFocus = FocusNode();
+  final _emailFocus = FocusNode();
+  final _addressFocus = FocusNode();
+  final _gstFocus = FocusNode();
+  final _panFocus = FocusNode();
+  final _paymentFocus = FocusNode();
 
   String? _vendorId;
   String? _vendorStateCode;
@@ -117,6 +350,15 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
     _freightAmtCtrl.dispose();
     _deliveryCtrl.dispose();
     _warrantyCtrl.dispose();
+    _nameFocus.dispose();
+    _emailFocus.dispose();
+    _addressFocus.dispose();
+    _gstFocus.dispose();
+    _panFocus.dispose();
+    _paymentFocus.dispose();
+    for (final line in _lines) {
+      line.dispose();
+    }
     super.dispose();
   }
 
@@ -151,12 +393,15 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
       return;
     }
     try {
-      final preview = await context.read<PurchaseRepository>().previewDocNumbers(
-            projectId: projectId,
-            date: DateTime.now(),
-          );
+      final preview = await context
+          .read<PurchaseRepository>()
+          .previewDocNumbers(projectId: projectId, date: DateTime.now());
       if (!mounted) return;
-      setState(() => _previewPoNumber = preview.poNumber.isEmpty ? null : preview.poNumber);
+      setState(
+        () => _previewPoNumber = preview.poNumber.isEmpty
+            ? null
+            : preview.poNumber,
+      );
     } catch (_) {
       if (!mounted) return;
       setState(() => _previewPoNumber = null);
@@ -169,23 +414,32 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
   double get _igstRate => double.tryParse(_igstRateCtrl.text.trim()) ?? 0;
   double get _freightAmt => double.tryParse(_freightAmtCtrl.text.trim()) ?? 0;
   bool get _gstOnFreight =>
-      _gstMode == 'EXCLUSIVE' && _freightMode == 'EXCLUSIVE' && _freightGstApplicable;
+      _gstMode == 'EXCLUSIVE' &&
+      _freightMode == 'EXCLUSIVE' &&
+      _freightGstApplicable;
   double get _freightAdd => _freightMode == 'EXCLUSIVE' ? _freightAmt : 0;
-  double get _taxableBase =>
-      _gstOnFreight ? double.parse((_subtotal + _freightAdd).toStringAsFixed(2)) : _subtotal;
-  double get _cgstAmount => _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
+  double get _taxableBase => _gstOnFreight
+      ? double.parse((_subtotal + _freightAdd).toStringAsFixed(2))
+      : _subtotal;
+  double get _cgstAmount =>
+      _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
       ? double.parse(((_taxableBase * _cgstRate) / 100).toStringAsFixed(2))
       : 0;
-  double get _sgstAmount => _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
+  double get _sgstAmount =>
+      _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
       ? double.parse(((_taxableBase * _sgstRate) / 100).toStringAsFixed(2))
       : 0;
   double get _igstAmount => _gstMode == 'EXCLUSIVE' && _gstTaxType == 'IGST'
       ? double.parse(((_taxableBase * _igstRate) / 100).toStringAsFixed(2))
       : 0;
   double get _finalAmount => _gstOnFreight
-      ? double.parse((_taxableBase + _cgstAmount + _sgstAmount + _igstAmount).toStringAsFixed(2))
+      ? double.parse(
+          (_taxableBase + _cgstAmount + _sgstAmount + _igstAmount)
+              .toStringAsFixed(2),
+        )
       : double.parse(
-          (_subtotal + _cgstAmount + _sgstAmount + _igstAmount + _freightAdd).toStringAsFixed(2),
+          (_subtotal + _cgstAmount + _sgstAmount + _igstAmount + _freightAdd)
+              .toStringAsFixed(2),
         );
 
   void _setTaxTypeFromState(String? stateCode) {
@@ -203,7 +457,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
     _nameCtrl.text = v.name;
     if ((v.email ?? '').trim().isNotEmpty) _emailCtrl.text = v.email!.trim();
     try {
-      final detail = await context.read<WorkOrderRepository>().getContractor(id);
+      final detail = await context.read<WorkOrderRepository>().getContractor(
+        id,
+      );
       if (!mounted) return;
       final loc = detail.locations.isNotEmpty ? detail.locations.first : null;
       setState(() {
@@ -278,7 +534,10 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                 ),
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
               ],
             );
           },
@@ -287,13 +546,48 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
     );
     if (selected == null || !mounted) return;
     setState(() {
-      _lines[index]
-        ..materialId = selected.id
-        ..itemCode = selected.itemCode
-        ..itemName = selected.name
-        ..unitCode = selected.unitCode
-        ..brand = selected.brand;
+      _lines[index].syncFromMaterial(
+        name: selected.name,
+        materialId: selected.id,
+        itemCode: selected.itemCode,
+        unitCode: selected.unitCode,
+        brand: selected.brand,
+      );
     });
+  }
+
+  List<String> get _materialNames =>
+      _materials.map((m) => m.name).where((n) => n.trim().isNotEmpty).toList();
+
+  List<String> get _unitCodes => _materials
+      .map((m) => m.unitCode ?? '')
+      .where((u) => u.trim().isNotEmpty)
+      .toSet()
+      .toList();
+
+  List<String> get _vendorNames =>
+      _vendors.map((v) => v.name).where((n) => n.trim().isNotEmpty).toList();
+
+  List<String> get _vendorEmails => _vendors
+      .map((v) => v.email ?? '')
+      .where((e) => e.trim().isNotEmpty)
+      .toList();
+
+  void _applyMaterialByName(int index, String name) {
+    final match = _materials
+        .where((m) => m.name.toLowerCase() == name.toLowerCase())
+        .firstOrNull;
+    if (match == null) {
+      _lines[index].itemName = name;
+      return;
+    }
+    _lines[index].syncFromMaterial(
+      name: match.name,
+      materialId: match.id,
+      itemCode: match.itemCode,
+      unitCode: match.unitCode,
+      brand: match.brand,
+    );
   }
 
   Future<void> _save() async {
@@ -309,14 +603,18 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
       setState(() => _error = 'Payment terms are required');
       return;
     }
-    if (_deliveryCtrl.text.trim().isEmpty || int.tryParse(_deliveryCtrl.text.trim()) == null) {
+    if (_deliveryCtrl.text.trim().isEmpty ||
+        int.tryParse(_deliveryCtrl.text.trim()) == null) {
       setState(() => _error = 'Delivery Day(s) / Work Period are required');
       return;
     }
     if (_addressCtrl.text.trim().isEmpty ||
         _gstCtrl.text.trim().isEmpty ||
         _panCtrl.text.trim().isEmpty) {
-      setState(() => _error = 'Address, GST and PAN are required (same as vendor link)');
+      setState(
+        () =>
+            _error = 'Address, GST and PAN are required (same as vendor link)',
+      );
       return;
     }
 
@@ -337,21 +635,33 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
       final body = {
         'vendorId': _vendorId,
         'vendorName': _nameCtrl.text.trim(),
-        'vendorEmail': _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
+        'vendorEmail': _emailCtrl.text.trim().isEmpty
+            ? null
+            : _emailCtrl.text.trim(),
         'address': _addressCtrl.text.trim(),
         'gstNo': _gstCtrl.text.trim(),
         'panNo': _panCtrl.text.trim(),
         'projectId': _projectId,
-        'remarks': _remarksCtrl.text.trim().isEmpty ? null : _remarksCtrl.text.trim(),
+        'remarks': _remarksCtrl.text.trim().isEmpty
+            ? null
+            : _remarksCtrl.text.trim(),
         'gstMode': _gstMode,
         'gstTaxType': _gstMode == 'EXCLUSIVE' ? _gstTaxType : null,
         'vendorStateCode': _vendorStateCode,
-        'cgstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST' ? _cgstRate : null,
-        'sgstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST' ? _sgstRate : null,
-        'igstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'IGST' ? _igstRate : null,
+        'cgstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
+            ? _cgstRate
+            : null,
+        'sgstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
+            ? _sgstRate
+            : null,
+        'igstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'IGST'
+            ? _igstRate
+            : null,
         'freightMode': _freightMode,
         'freightAmount': _freightAmt,
-        'freightGstApplicable': _freightMode == 'EXCLUSIVE' ? _freightGstApplicable : false,
+        'freightGstApplicable': _freightMode == 'EXCLUSIVE'
+            ? _freightGstApplicable
+            : false,
         'paymentTerms': _paymentTermsCtrl.text.trim(),
         'deliveryDays': int.parse(_deliveryCtrl.text.trim()),
         'warrantyMonths': _warrantyCtrl.text.trim().isEmpty
@@ -362,7 +672,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
         'storeContactEmployeeId': contact.employeeId,
         'lines': lines.map((l) => l.toJson()).toList(),
       };
-      final res = await context.read<PurchaseRepository>().createDirectPurchaseOrder(body);
+      final res = await context
+          .read<PurchaseRepository>()
+          .createDirectPurchaseOrder(body);
       if (!mounted) return;
       final po = res['purchaseOrder'] is Map
           ? Map<String, dynamic>.from(res['purchaseOrder'] as Map)
@@ -421,7 +733,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF1F5F9),
+      backgroundColor: isDark
+          ? const Color(0xFF121212)
+          : const Color(0xFFF1F5F9),
       appBar: AppBar(
         title: const Text('Create Direct PO'),
         leading: const AppBackButton(fallbackLocation: '/erp/purchase'),
@@ -455,7 +769,8 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                           child: Text(
                             [
                               p.name,
-                              if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
+                              if ((p.purchaseCode ?? '').isNotEmpty)
+                                '(${p.purchaseCode})',
                             ].join(' '),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -465,7 +780,8 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                       setState(() => _projectId = v);
                       _refreshPoPreview(v);
                     },
-                    validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    validator: (v) =>
+                        (v == null || v.isEmpty) ? 'Required' : null,
                   ),
                   if (_previewPoNumber != null) ...[
                     const SizedBox(height: 8),
@@ -488,11 +804,17 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                             border: OutlineInputBorder(),
                           ),
                           items: [
-                            const DropdownMenuItem<String?>(value: null, child: Text('Manual entry')),
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('Manual entry'),
+                            ),
                             for (final v in _vendors)
                               DropdownMenuItem<String?>(
                                 value: v.id,
-                                child: Text(v.name, overflow: TextOverflow.ellipsis),
+                                child: Text(
+                                  v.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                           ],
                           onChanged: _onVendorPicked,
@@ -502,9 +824,13 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                       IconButton(
                         tooltip: 'Quick create vendor',
                         onPressed: () async {
-                          final created = await showQuickCreateVendorDialog(context);
+                          final created = await showQuickCreateVendorDialog(
+                            context,
+                          );
                           if (created == null || !mounted) return;
-                          final list = await context.read<WorkOrderRepository>().listContractors();
+                          final list = await context
+                              .read<WorkOrderRepository>()
+                              .listContractors();
                           if (!mounted) return;
                           setState(() => _vendors = list);
                           await _onVendorPicked(created.id);
@@ -514,54 +840,86 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(
+                  _DbSuggestField(
                     controller: _nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Company / vendor name *',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    focusNode: _nameFocus,
+                    labelText: 'Company / vendor name *',
+                    options: _vendorNames,
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    onSelected: (name) {
+                      final match = _vendors
+                          .where(
+                            (v) => v.name.toLowerCase() == name.toLowerCase(),
+                          )
+                          .firstOrNull;
+                      if (match != null) _onVendorPicked(match.id);
+                    },
                   ),
                   const SizedBox(height: 10),
-                  TextFormField(
+                  _DbSuggestField(
                     controller: _emailCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Vendor email',
-                      border: OutlineInputBorder(),
-                    ),
+                    focusNode: _emailFocus,
+                    labelText: 'Vendor email',
+                    options: _vendorEmails,
                   ),
                   const SizedBox(height: 10),
-                  TextFormField(
+                  _DbSuggestField(
                     controller: _addressCtrl,
+                    focusNode: _addressFocus,
+                    labelText: 'Address *',
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Address *',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    options: _vendors
+                        .expand((v) => v.locations)
+                        .map(
+                          (loc) =>
+                              [
+                                    loc.address1,
+                                    loc.address2,
+                                    loc.cityCode,
+                                    loc.stateCode,
+                                  ]
+                                  .whereType<String>()
+                                  .where((x) => x.trim().isNotEmpty)
+                                  .join(', '),
+                        )
+                        .where((a) => a.trim().isNotEmpty)
+                        .toList(),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
-                        child: TextFormField(
+                        child: _DbSuggestField(
                           controller: _gstCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'GST No *',
-                            border: OutlineInputBorder(),
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                          focusNode: _gstFocus,
+                          labelText: 'GST No *',
+                          options: _vendors
+                              .expand((v) => v.locations)
+                              .map((l) => l.gstNo ?? '')
+                              .where((g) => g.trim().isNotEmpty)
+                              .toList(),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Required'
+                              : null,
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: TextFormField(
+                        child: _DbSuggestField(
                           controller: _panCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'PAN *',
-                            border: OutlineInputBorder(),
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                          focusNode: _panFocus,
+                          labelText: 'PAN *',
+                          options: _vendors
+                              .expand((v) => v.locations)
+                              .map((l) => l.panNo ?? '')
+                              .where((p) => p.trim().isNotEmpty)
+                              .toList(),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Required'
+                              : null,
                         ),
                       ),
                     ],
@@ -570,10 +928,18 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                   Row(
                     children: [
                       const Expanded(
-                        child: Text('Lines', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        child: Text(
+                          'Lines',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
+                        ),
                       ),
                       TextButton.icon(
-                        onPressed: () => setState(() => _lines = [..._lines, _LineDraft(itemName: '')]),
+                        onPressed: () => setState(
+                          () => _lines = [..._lines, _LineDraft(itemName: '')],
+                        ),
                         icon: const Icon(Icons.add),
                         label: const Text('Add line'),
                       ),
@@ -590,14 +956,16 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                             Row(
                               children: [
                                 Expanded(
-                                  child: TextFormField(
-                                    initialValue: _lines[i].itemName,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Item name *',
-                                      border: OutlineInputBorder(),
-                                      isDense: true,
-                                    ),
+                                  child: _DbSuggestField(
+                                    controller: _lines[i].nameCtrl,
+                                    focusNode: _lines[i].nameFocus,
+                                    labelText: 'Item name *',
+                                    options: _materialNames,
                                     onChanged: (v) => _lines[i].itemName = v,
+                                    onSelected: (v) {
+                                      _applyMaterialByName(i, v);
+                                      setState(() {});
+                                    },
                                   ),
                                 ),
                                 IconButton(
@@ -608,7 +976,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                                 if (_lines.length > 1)
                                   IconButton(
                                     onPressed: () => setState(() {
-                                      _lines = [..._lines]..removeAt(i);
+                                      final next = [..._lines];
+                                      next.removeAt(i).dispose();
+                                      _lines = next;
                                     }),
                                     icon: const Icon(Icons.delete_outline),
                                   ),
@@ -619,43 +989,50 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                               children: [
                                 Expanded(
                                   child: TextFormField(
-                                    initialValue: _lines[i].qty > 0 ? _lines[i].qty.toString() : '',
+                                    controller: _lines[i].qtyCtrl,
                                     decoration: const InputDecoration(
                                       labelText: 'Qty *',
                                       border: OutlineInputBorder(),
                                       isDense: true,
                                     ),
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
                                     onChanged: (v) {
-                                      _lines[i].qty = double.tryParse(v.trim()) ?? 0;
+                                      _lines[i].qty =
+                                          double.tryParse(v.trim()) ?? 0;
                                       setState(() {});
                                     },
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
-                                  child: TextFormField(
-                                    initialValue: _lines[i].unitCode ?? '',
-                                    decoration: const InputDecoration(
-                                      labelText: 'Unit',
-                                      border: OutlineInputBorder(),
-                                      isDense: true,
-                                    ),
-                                    onChanged: (v) => _lines[i].unitCode = v.trim().isEmpty ? null : v.trim(),
+                                  child: _DbSuggestField(
+                                    controller: _lines[i].unitCtrl,
+                                    focusNode: _lines[i].unitFocus,
+                                    labelText: 'Unit',
+                                    options: _unitCodes,
+                                    onChanged: (v) => _lines[i].unitCode =
+                                        v.trim().isEmpty ? null : v.trim(),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: TextFormField(
-                                    initialValue: _lines[i].rate > 0 ? _lines[i].rate.toString() : '',
+                                    controller: _lines[i].rateCtrl,
                                     decoration: const InputDecoration(
                                       labelText: 'Rate *',
                                       border: OutlineInputBorder(),
                                       isDense: true,
                                     ),
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
                                     onChanged: (v) {
-                                      _lines[i].rate = double.tryParse(v.trim()) ?? 0;
+                                      _lines[i].rate =
+                                          double.tryParse(v.trim()) ?? 0;
                                       setState(() {});
                                     },
                                   ),
@@ -668,7 +1045,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                                 padding: const EdgeInsets.only(top: 6),
                                 child: Text(
                                   'Amount: ${_lines[i].amount.toStringAsFixed(2)}',
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ),
@@ -709,7 +1088,10 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                                 labelText: 'CGST %',
                                 border: OutlineInputBorder(),
                               ),
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                               onChanged: (_) => setState(() {}),
                             ),
                           ),
@@ -721,7 +1103,10 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                                 labelText: 'SGST %',
                                 border: OutlineInputBorder(),
                               ),
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                               onChanged: (_) => setState(() {}),
                             ),
                           ),
@@ -734,7 +1119,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                           labelText: 'IGST %',
                           border: OutlineInputBorder(),
                         ),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         onChanged: (_) => setState(() {}),
                       ),
                   ],
@@ -756,7 +1143,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                         labelText: 'Freight amount',
                         border: OutlineInputBorder(),
                       ),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       onChanged: (_) => setState(() {}),
                     ),
                     if (_gstMode == 'EXCLUSIVE') ...[
@@ -767,26 +1156,30 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                           ChoiceChip(
                             label: const Text('Do not add GST on freight'),
                             selected: !_freightGstApplicable,
-                            onSelected: (_) => setState(() => _freightGstApplicable = false),
+                            onSelected: (_) =>
+                                setState(() => _freightGstApplicable = false),
                           ),
                           ChoiceChip(
                             label: const Text('Add GST on freight'),
                             selected: _freightGstApplicable,
-                            onSelected: (_) => setState(() => _freightGstApplicable = true),
+                            onSelected: (_) =>
+                                setState(() => _freightGstApplicable = true),
                           ),
                         ],
                       ),
                     ],
                   ],
                   const SizedBox(height: 12),
-                  TextFormField(
+                  _DbSuggestField(
                     controller: _paymentTermsCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Payment terms *',
-                      hintText: 'Type freely or pick a suggestion below',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    focusNode: _paymentFocus,
+                    labelText: 'Payment terms *',
+                    options: _paymentTermOptions
+                        .map((o) => o.label)
+                        .where((l) => l.trim().isNotEmpty)
+                        .toList(),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
                   if (_paymentTermOptions.isNotEmpty) ...[
                     const SizedBox(height: 8),
@@ -801,8 +1194,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                               style: const TextStyle(fontSize: 12),
                             ),
                             onPressed: () => setState(() {
-                              _paymentTermsCtrl.text =
-                                  o.label.isNotEmpty ? o.label : o.code;
+                              _paymentTermsCtrl.text = o.label.isNotEmpty
+                                  ? o.label
+                                  : o.code;
                             }),
                           ),
                       ],
@@ -819,8 +1213,12 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                             border: OutlineInputBorder(),
                           ),
                           keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Required'
+                              : null,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -832,7 +1230,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                             border: OutlineInputBorder(),
                           ),
                           keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
                         ),
                       ),
                     ],
@@ -850,28 +1250,42 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF1F5F9),
+                      color: isDark
+                          ? const Color(0xFF1E1E1E)
+                          : const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text('Subtotal: ${_subtotal.toStringAsFixed(2)}'),
-                        if (_cgstAmount > 0) Text('CGST: ${_cgstAmount.toStringAsFixed(2)}'),
-                        if (_sgstAmount > 0) Text('SGST: ${_sgstAmount.toStringAsFixed(2)}'),
-                        if (_igstAmount > 0) Text('IGST: ${_igstAmount.toStringAsFixed(2)}'),
-                        if (_freightAdd > 0) Text('Freight: ${_freightAdd.toStringAsFixed(2)}'),
+                        if (_cgstAmount > 0)
+                          Text('CGST: ${_cgstAmount.toStringAsFixed(2)}'),
+                        if (_sgstAmount > 0)
+                          Text('SGST: ${_sgstAmount.toStringAsFixed(2)}'),
+                        if (_igstAmount > 0)
+                          Text('IGST: ${_igstAmount.toStringAsFixed(2)}'),
+                        if (_freightAdd > 0)
+                          Text('Freight: ${_freightAdd.toStringAsFixed(2)}'),
                         const SizedBox(height: 4),
                         Text(
                           'Final: ${_finalAmount.toStringAsFixed(2)}',
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
-                    Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                   ],
                   const SizedBox(height: 16),
                   FilledButton.icon(
@@ -883,7 +1297,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.check),
-                    label: Text(_saving ? 'Creating…' : 'Create & auto-approve PO'),
+                    label: Text(
+                      _saving ? 'Creating…' : 'Create & auto-approve PO',
+                    ),
                   ),
                   const SizedBox(height: 24),
                 ],
