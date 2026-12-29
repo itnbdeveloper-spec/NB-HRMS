@@ -15,6 +15,7 @@ import '../../auth/domain/permissions.dart';
 import '../../attendance/presentation/attendance_providers.dart';
 import '../../leave/presentation/widgets/leave_shared_widgets.dart';
 import '../../../core/services/widget_sync_service.dart';
+import '../../profile/data/profile_repository.dart';
 import '../../../core/tour/models/tour_models.dart';
 import '../../../core/tour/widgets/tour_target.dart';
 import 'widgets/birthday_celebration_overlay.dart';
@@ -198,6 +199,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return formatDateYmd(DateTime(ist.year, ist.month, ist.day));
   }
 
+  Future<String?> _staffEmployeeCode(String? employeeCode, int? employeeId) async {
+    final existing = employeeCode?.trim();
+    if (existing != null && existing.isNotEmpty) return existing;
+    if (employeeId == null) return null;
+    try {
+      final profile = await context.read<ProfileRepository>().getProfile(employeeId);
+      final code = profile.generalInfo?.employeeCode?.trim();
+      return (code != null && code.isNotEmpty) ? code : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _loadTodayPunch() async {
     try {
       final day = await ref.read(attendanceRepositoryProvider).getMyDay(
@@ -210,9 +224,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _punchLoading = false;
       });
       final auth = context.read<AuthBloc>().state;
+      final employeeCode = await _staffEmployeeCode(auth.user?.employeeCode, auth.user?.employeeId);
+      if (!mounted) return;
       unawaited(WidgetSyncService.syncAttendance(
         employeeName: auth.user?.name ?? 'Employee',
-        employeeCode: auth.user?.employeeId?.toString(),
+        employeeCode: employeeCode,
         punchInIso: day.summary.firstIn,
         punchOutIso: day.summary.lastOut,
       ));
@@ -372,6 +388,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       auth.permissions,
       auth.user?.employeeViewScope,
       role,
+    );
+    final canViewAdminLoginLogs = Permissions.canViewAdminLoginLogs(
+      auth.permissions,
+      auth.user?.employeeViewScope,
+      role,
+      auth.user?.username,
     );
     final canManageUsers = Permissions.canManageUsers(auth.permissions, role);
     final canManageRoles = Permissions.canManageRoles(auth.permissions, role);
@@ -587,6 +609,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           enabled: true,
           category: ModuleCategory.system,
           color: Color(0xFF64748b), // Slate Light
+        ),
+      if (canViewAdminLoginLogs)
+        const _ModuleCardData(
+          title: 'Admin login logs',
+          subtitle: 'Who signed in, IP, location, and device match',
+          icon: Icons.login_rounded,
+          route: '/admin/login-logs',
+          enabled: true,
+          category: ModuleCategory.system,
+          color: Color(0xFF0f766e),
         ),
     ];
 

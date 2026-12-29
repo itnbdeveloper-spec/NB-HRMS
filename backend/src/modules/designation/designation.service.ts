@@ -7,6 +7,8 @@ import { grantFullUniversityAccess } from '../user-management/universityAccess.u
 import { passwordPolicyIssue } from '../../utils/passwordPolicy';
 import { invalidateRoleSessions } from '../user-management/permission.service';
 import { invalidateRolePermissionCache } from '../auth/permissions-map';
+import { findRoleByName } from '../user-management/roleLookup';
+import { toTitleCaseLabel } from '../../utils/displayName';
 
 function slugify(name: string): string {
   return name
@@ -25,7 +27,7 @@ async function copyRolePermissionsFromTemplate(
   targetRoleId: string,
   updatedBy?: string,
 ) {
-  const template = await tx.role.findUnique({ where: { name: templateRoleName } });
+  const template = await findRoleByName(templateRoleName, tx);
   if (!template) return;
 
   const perms = await tx.rolePermission.findMany({ where: { roleId: template.id } });
@@ -73,11 +75,16 @@ export const designationService = {
     sortOrder?: number;
     createdBy?: string;
   }) {
-    const slug = slugify(data.name);
+    const displayName = toTitleCaseLabel(data.name);
+    if (!displayName) throw new Error('Designation name is required');
+    const slug = slugify(displayName);
     const existing = await prisma.designation.findFirst({
-      where: { OR: [{ name: data.name }, { slug }] },
+      where: { OR: [{ name: { equals: displayName, mode: 'insensitive' } }, { slug }] },
     });
-    if (existing) throw new Error('Designation with this name already exists');
+    if (existing?.isActive) throw new Error('Designation with this name already exists');
+    if (existing && !existing.isActive) {
+      await this.remove(existing.id);
+    }
 
     const isAlias = data.isAlias ?? false;
     if (isAlias) {
@@ -85,27 +92,32 @@ export const designationService = {
     }
 
     return prisma.$transaction(async (tx) => {
-      const roleName = roleCodeFromName(data.name);
-      if (!/^[A-Z][A-Z0-9_]*$/.test(roleName)) {
-        throw new Error('Could not derive a valid role code from this designation name');
+      const roleName = toTitleCaseLabel(displayName);
+      if (!roleName) {
+        throw new Error('Could not derive a valid role name from this designation name');
       }
 
-      let role = await tx.role.findUnique({ where: { name: roleName } });
+      let role = await findRoleByName(roleName, tx) ?? await findRoleByName(roleCodeFromName(displayName), tx);
       if (!role) {
         role = await tx.role.create({
           data: {
             name: roleName,
-            description: `Permissions for ${data.name}`,
+            description: `Permissions for ${displayName}`,
             isSystem: false,
             createdBy: data.createdBy ?? null,
           },
         });
         await copyRolePermissionsFromTemplate(tx, 'EMPLOYEE', role.id, data.createdBy);
+      } else if (!role.isActive) {
+        role = await tx.role.update({
+          where: { id: role.id },
+          data: { isActive: true },
+        });
       }
 
       return tx.designation.create({
         data: {
-          name: data.name,
+          name: displayName,
           slug,
           isAlias,
           linkedRoleId: role.id,
@@ -134,7 +146,12 @@ export const designationService = {
     }
 
     const updateData: Record<string, unknown> = { ...data };
-    if (data.name) updateData.slug = slugify(data.name);
+    if (data.name) {
+      const displayName = toTitleCaseLabel(data.name);
+      if (!displayName) throw new Error('Designation name is required');
+      updateData.name = displayName;
+      updateData.slug = slugify(displayName);
+    }
 
     const roleChanged =
       data.linkedRoleId !== undefined &&
@@ -216,26 +233,47 @@ export const designationService = {
       },
     });
     if (!current) throw new Error('Designation not found');
-    if (current.isAlias) {
-      throw new Error('Position types cannot be deleted here. Deactivate them instead.');
+
+    if (current._count.positionSlots > 0) {
+      throw new Error('Cannot delete this designation while position accounts still use it');
     }
 
-    const inUse =
-      current._count.generalInfoRecords +
-      current._count.assignments +
-      current._count.salaryInfoRecords +
-      current._count.positionSlots +
-      current._count.salaryStructureTemplates;
-
-    if (inUse > 0) {
-      return prisma.designation.update({
-        where: { id },
-        data: { isActive: false },
-        include: { linkedRole: { select: { id: true, name: true } } },
-      });
+    const templates = await prisma.salaryStructureTemplate.findMany({
+      where: { designationId: id },
+      select: { id: true, _count: { select: { salaryRecords: true } } },
+    });
+    if (templates.some((t) => t._count.salaryRecords > 0)) {
+      throw new Error('Cannot delete this designation while salary records still use it');
     }
 
-    await prisma.designation.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.employeeGeneralInfo.updateMany({ where: { designationId: id }, data: { designationId: null } });
+      await tx.employeeAssignment.updateMany({ where: { designationId: id }, data: { designationId: null } });
+      await tx.employeeSalaryInfo.updateMany({ where: { designationId: id }, data: { designationId: null } });
+      await tx.jobRequirement.deleteMany({ where: { designationId: id } });
+      if (templates.length) {
+        const templateIds = templates.map((t) => t.id);
+        await tx.salaryColumnRule.deleteMany({ where: { templateId: { in: templateIds } } });
+        await tx.salaryStructureTemplate.deleteMany({ where: { id: { in: templateIds } } });
+      }
+      await tx.designation.delete({ where: { id } });
+    });
+
+    if (current.linkedRoleId) {
+      const linked = await prisma.role.findUnique({ where: { id: current.linkedRoleId } });
+      if (linked && !linked.isSystem) {
+        const [users, designations, slots] = await Promise.all([
+          prisma.user.count({ where: { roleId: linked.id } }),
+          prisma.designation.count({ where: { linkedRoleId: linked.id } }),
+          prisma.positionSlot.count({ where: { linkedRoleId: linked.id } }),
+        ]);
+        if (!users && !designations && !slots) {
+          await prisma.rolePermission.deleteMany({ where: { roleId: linked.id } });
+          await prisma.role.delete({ where: { id: linked.id } }).catch(() => null);
+        }
+      }
+    }
+
     return { deleted: true, id, hard: true };
   },
 
@@ -246,12 +284,12 @@ export const designationService = {
     description?: string;
     createdBy: string;
   }) {
-    const roleName = data.roleName.trim().toUpperCase().replace(/\s+/g, '_');
-    if (!/^[A-Z][A-Z0-9_]*$/.test(roleName)) {
-      throw new Error('Role code must be uppercase letters, numbers, and underscores (e.g. HOI)');
+    const roleName = toTitleCaseLabel(data.roleName);
+    if (!roleName) {
+      throw new Error('Role name is required');
     }
 
-    const displayName = data.displayName.trim();
+    const displayName = toTitleCaseLabel(data.displayName);
     if (!displayName) throw new Error('Position name is required');
 
     const slug = slugify(displayName);
@@ -266,7 +304,7 @@ export const designationService = {
       );
     }
 
-    const existingRole = await prisma.role.findUnique({ where: { name: roleName } });
+    const existingRole = await findRoleByName(roleName);
 
     if (existingRole) {
       const linkedPosition = await prisma.designation.findFirst({

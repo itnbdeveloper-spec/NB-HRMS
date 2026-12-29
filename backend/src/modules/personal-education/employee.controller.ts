@@ -278,7 +278,7 @@ export const employeeController = {
         if (target.includes('employee_code')) {
           message = "Employee Code already exists. Please use a unique code.";
         } else if (target.includes('institute_email')) {
-          message = "Institutional Email already exists. Please use a unique email.";
+          message = "Official Email already exists. Please use a unique email.";
         } else {
           message = "A record with this unique information already exists.";
         }
@@ -298,22 +298,11 @@ export const employeeController = {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json(fail('Invalid employee id'));
 
-    const permanent =
-      req.query.permanent === 'true' ||
-      req.query.permanent === '1' ||
-      req.body?.permanent === true;
-
-    if (permanent) {
-      const result = await employeeService.hardDelete(id, req.user!.id);
-      if (!result.ok) {
-        return res.status(result.status).json(fail(result.error));
-      }
-      return res.json(ok(result));
+    const result = await employeeService.hardDelete(id, req.user!.id);
+    if (!result.ok) {
+      return res.status(result.status).json(fail(result.error));
     }
-
-    const deleted = await employeeService.softDelete(id, req.user!.id);
-    if (!deleted) return res.status(404).json(fail('Employee not found'));
-    return res.json(ok({ message: 'Employee terminated successfully', status: 'TERMINATED' }));
+    return res.json(ok(result));
   },
 
   async updatePlatformAccess(req: Request, res: Response) {

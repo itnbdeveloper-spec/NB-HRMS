@@ -41,6 +41,7 @@ import { parseModules } from '../platform/platform.service';
 import { familyService } from '../personal-education/family.service';
 import { sseService } from '../events/sse.service';
 import { emitSessionDisplaced } from '../collaboration/socket';
+import { recordSuccessfulLogin, type LoginRequestMeta } from './adminLoginLog.service';
 
 const SESSION_TTL = 8 * 60 * 60; // 8 hours in seconds
 
@@ -201,7 +202,7 @@ async function isEmployeeCurrentlyPunchedIn(employeeId: number): Promise<boolean
 // ---------------------------------------------------------------------------
 
 export const authService = {
-  async login(input: LoginInput) {
+  async login(input: LoginInput, meta?: LoginRequestMeta) {
     const identifier = String(input.identifier).trim();
     const isNumericEmployeeId = /^\d+$/.test(identifier);
 
@@ -550,6 +551,27 @@ export const authService = {
       data: { lastLoginAt: new Date() },
     });
 
+    const displayName = user.employeeId
+      ? (user.employee?.generalInfo?.fullName ?? `Employee #${user.employeeId}`)
+      : (user.username ?? 'Position Account');
+    try {
+      await recordSuccessfulLogin({
+        userId: user.id,
+        username: user.username ?? null,
+        displayName,
+        roleName: effectiveRoleName,
+        employeeId: user.employeeId ?? null,
+        companyAdminGranted,
+        platform: clientPlatform,
+        deviceId: input.deviceId ?? null,
+        hardwareDeviceId: input.hardwareDeviceId ?? null,
+        ip: meta?.ip ?? null,
+        userAgent: meta?.userAgent ?? null,
+      });
+    } catch (err) {
+      console.error('[admin-login-log] failed to record login', err);
+    }
+
     // First login OR a password that no longer meets policy → force a change
     // before email OTP. Clients already gate on `isFirstLogin`. Superadmin is exempt.
     const isSuperAdminUser =
@@ -580,6 +602,7 @@ export const authService = {
       user: {
         id:         user.id,
         employeeId: user.employeeId ?? null,
+        employeeCode: user.employee?.generalInfo?.employeeCode ?? null,
         name:
           user.employeeId
             ? (user.employee?.generalInfo?.fullName ?? `Employee #${user.employeeId}`)
@@ -850,6 +873,7 @@ export const authService = {
       user: {
         id: targetUser.id,
         employeeId: targetUser.employeeId ?? null,
+        employeeCode: targetUser.employee?.generalInfo?.employeeCode ?? null,
         name:
           targetUser.employeeId
             ? (targetUser.employee?.generalInfo?.fullName ?? `Employee #${targetUser.employeeId}`)
@@ -1055,7 +1079,10 @@ export const authService = {
     );
     const dbUser = await prisma.user.findUnique({
       where: { id: user.id },
-      include: { role: { include: { permissions: true } } },
+      include: {
+        role: { include: { permissions: true } },
+        employee: { include: { generalInfo: { select: { employeeCode: true } } } },
+      },
     });
     const dbRoleName = dbUser?.role?.name ?? user.roleName ?? user.role ?? 'EMPLOYEE';
     const companyAdminGranted = dbUser?.companyAdminGranted === true || user.companyAdminGranted === true;
@@ -1137,6 +1164,7 @@ export const authService = {
     return {
       id: user.id,
       employeeId: user.employeeId,
+      employeeCode: dbUser?.employee?.generalInfo?.employeeCode ?? null,
       roleId: dbUser?.roleId ?? user.roleId,
       roleName: effectiveRoleName,
       role: effectiveRoleName,

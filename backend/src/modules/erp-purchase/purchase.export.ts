@@ -57,6 +57,17 @@ function money(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function csVendorQuoteCell(
+  line: { brand?: string | null; rate: unknown } | undefined,
+  asPdf: boolean,
+): string | number {
+  if (!line) return asPdf ? '—' : '';
+  const brand = String(line.brand ?? '').trim();
+  const rate = money(Number(line.rate));
+  if (!brand) return asPdf ? `₹${rate.toFixed(2)}` : rate;
+  return asPdf ? `${brand} - ₹${rate.toFixed(2)}` : `${brand} - ${rate.toFixed(2)}`;
+}
+
 /**
  * PDFKit Helvetica / WinAnsi cannot encode many Unicode chars (em dash, middle dot, etc.).
  * Sanitize every string that goes into PDF text drawing.
@@ -347,10 +358,27 @@ export type CsExportInput = {
 
 type CsLineMeta = {
   itemLabel: string;
-  make: string;
   uom: string;
   qty: number;
 };
+
+function csGstPan(q: CsExportInput['quotations'][number]): string {
+  return [
+    q.gstNo ? `GST: ${q.gstNo}` : '',
+    q.panNo ? `PAN: ${q.panNo}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+}
+
+function csDeliveryWarranty(q: CsExportInput['quotations'][number]): string {
+  return [
+    q.deliveryDays != null ? `Delivery: ${q.deliveryDays} day(s)` : '',
+    q.warrantyMonths != null ? `Warranty: ${q.warrantyMonths} month(s)` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+}
 
 function buildCsLineRows(input: CsExportInput): {
   lineKeys: string[];
@@ -368,7 +396,6 @@ function buildCsLineRows(input: CsExportInput): {
   const recordLine = (
     key: string,
     itemName: string,
-    makeRaw?: string | null,
     uomRaw?: string | null,
     qtyRaw?: number | null,
     sizeRaw?: string | null,
@@ -377,7 +404,6 @@ function buildCsLineRows(input: CsExportInput): {
     const size = String(sizeRaw ?? '').trim();
     lineMeta[key] = {
       itemLabel: size ? `${itemName} (Size: ${size})` : itemName,
-      make: String(makeRaw ?? '').trim() || '—',
       uom: String(uomRaw ?? '').trim() || '—',
       qty: Number(qtyRaw ?? 0),
     };
@@ -391,7 +417,6 @@ function buildCsLineRows(input: CsExportInput): {
       recordLine(
         key,
         l.itemName,
-        l.brand ?? prLine?.brand,
         l.unitCode ?? prLine?.unitCode,
         l.qty ?? prLine?.qty,
         l.size ?? prLine?.size,
@@ -406,7 +431,7 @@ function buildCsLineRows(input: CsExportInput): {
       const key = l.id || `${l.itemName}|`;
       if (!ordered.includes(key)) {
         ordered.push(key);
-        recordLine(key, l.itemName, l.brand, l.unitCode, l.qty, l.size);
+        recordLine(key, l.itemName, l.unitCode, l.qty, l.size);
       }
     }
     for (const k of lineKeys) {
@@ -425,7 +450,7 @@ export async function buildComparisonSheetXlsx(
   const { purchaseRequest: pr, quotations } = input;
   const { lineKeys, lineMeta } = buildCsLineRows(input);
 
-  const leftCols = 4; // Item, Make, UOM, Qty
+  const leftCols = 3; // Item, UOM, Qty
   const colCount = leftCols + Math.max(quotations.length, 1);
   const currencyFmt = '₹#,##0.00';
   const headerFill: ExcelJS.Fill = {
@@ -465,6 +490,14 @@ export async function buildComparisonSheetXlsx(
   wb.created = new Date();
   const ws = wb.addWorksheet('Comparison Sheet', {
     views: [{ state: 'frozen', ySplit: 6 }],
+    pageSetup: {
+      paperSize: 9,
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: lineKeys.length <= 30 ? 1 : 0,
+      margins: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.3, header: 0.1, footer: 0.1 },
+    },
   });
 
   // Row 1: brand strip + logo (logo sits clear of the navy title band)
@@ -473,15 +506,15 @@ export async function buildComparisonSheetXlsx(
   ws.getCell(1, 1).value = companyTitle;
   ws.getCell(1, 1).font = { bold: true, size: 12, color: { argb: BRAND.navy } };
   ws.getCell(1, 1).alignment = { horizontal: 'left', vertical: 'middle' };
-  ws.getRow(1).height = 48;
+  ws.getRow(1).height = 34;
 
   ws.mergeCells(2, 1, 2, colCount);
   const title = ws.getCell(2, 1);
   title.value = 'COMPARISON SHEET';
-  title.font = { bold: true, size: 16, color: { argb: BRAND.white } };
+  title.font = { bold: true, size: 13, color: { argb: BRAND.white } };
   title.fill = headerFill;
   title.alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 28;
+  ws.getRow(2).height = 22;
 
   ws.mergeCells(3, 1, 3, colCount);
   ws.getCell(3, 1).value = [
@@ -494,21 +527,29 @@ export async function buildComparisonSheetXlsx(
   ws.getCell(3, 1).font = { size: 10, color: { argb: BRAND.text }, bold: true };
   ws.getCell(3, 1).fill = goldFill;
   ws.getCell(3, 1).alignment = { vertical: 'middle' };
-  ws.getRow(3).height = 20;
+  ws.getRow(3).height = 18;
 
-  ws.getRow(4).height = 8;
+  ws.getRow(4).height = 4;
 
-  const headerRow = ws.getRow(6);
+  const qtRow = ws.getRow(6);
+  qtRow.values = ['Quotation No.', '', '', ...quotations.map((q) => q.quotationNo)];
+  ws.mergeCells(6, 1, 6, leftCols);
+  for (let c = 1; c <= colCount; c++) {
+    const cell = qtRow.getCell(c);
+    cell.font = { size: 8, color: { argb: BRAND.muted } };
+    cell.fill = summaryFill;
+    cell.alignment = { horizontal: c <= leftCols ? 'left' : 'center', vertical: 'middle', wrapText: true };
+    cell.border = thin;
+  }
+
+  const headerRow = ws.getRow(5);
   headerRow.values = [
     'Item',
-    'Make',
     'UOM',
     'Qty',
-    ...quotations.map((q) =>
-      `${formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)}\n(${q.quotationNo})`,
-    ),
+    ...quotations.map((q) => formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)),
   ];
-  headerRow.height = 62;
+  headerRow.height = 40;
   for (let c = 1; c <= colCount; c++) {
     const cell = headerRow.getCell(c);
     cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
@@ -528,7 +569,6 @@ export async function buildComparisonSheetXlsx(
     const row = ws.getRow(rowIdx);
     const values: (string | number)[] = [
       meta?.itemLabel ?? key,
-      meta?.make ?? '—',
       meta?.uom ?? '—',
       meta?.qty ?? 0,
     ];
@@ -536,14 +576,14 @@ export async function buildComparisonSheetXlsx(
       const line = q.lines.find(
         (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
       );
-      values.push(line ? money(Number(line.rate)) : '');
+      values.push(csVendorQuoteCell(line, false));
     }
     row.values = values;
     for (let c = 1; c <= colCount; c++) {
       const cell = row.getCell(c);
       cell.border = thin;
       cell.alignment = {
-        horizontal: c <= 2 ? 'left' : c <= 4 ? 'center' : 'right',
+        horizontal: c === 1 ? 'left' : c <= leftCols ? 'center' : 'right',
         vertical: 'middle',
         wrapText: true,
       };
@@ -555,7 +595,6 @@ export async function buildComparisonSheetXlsx(
     rowIdx++;
   }
 
-  rowIdx++; // blank spacer
 
   const pushSummary = (
     label: string,
@@ -563,7 +602,7 @@ export async function buildComparisonSheetXlsx(
     opts?: { fill?: ExcelJS.Fill; bold?: boolean },
   ) => {
     const row = ws.getRow(rowIdx);
-    row.values = [label, '', '', '', ...values];
+    row.values = [label, '', '', ...values];
     ws.mergeCells(rowIdx, 1, rowIdx, leftCols);
     for (let c = 1; c <= colCount; c++) {
       const cell = row.getCell(c);
@@ -616,38 +655,16 @@ export async function buildComparisonSheetXlsx(
     { fill: finalFill, bold: true },
   );
 
-  pushSummary(
-    'Email',
-    quotations.map((q) => q.contactEmail ?? ''),
-  );
-  pushSummary(
-    'Address',
-    quotations.map((q) => q.address ?? ''),
-  );
-  pushSummary(
-    'GST No.',
-    quotations.map((q) => q.gstNo ?? ''),
-  );
-  pushSummary(
-    'PAN',
-    quotations.map((q) => q.panNo ?? ''),
-  );
-  pushSummary(
-    'Payment terms',
-    quotations.map((q) => q.paymentTerms ?? ''),
-  );
-  pushSummary(
-    'Delivery Day(s) / Work Period',
-    quotations.map((q) => q.deliveryDays ?? ''),
-  );
-  pushSummary(
-    'Warranty (months)',
-    quotations.map((q) => q.warrantyMonths ?? ''),
-  );
-  pushSummary(
-    'Vendor remarks',
-    quotations.map((q) => q.remarks ?? ''),
-  );
+  const pushOptional = (label: string, pick: (q: CsExportInput['quotations'][number]) => string) => {
+    const values = quotations.map((q) => pick(q).trim());
+    if (values.some(Boolean)) pushSummary(label, values);
+  };
+  pushOptional('Email', (q) => q.contactEmail ?? '');
+  pushOptional('Address', (q) => q.address ?? '');
+  pushOptional('GST No. / PAN', csGstPan);
+  pushOptional('Payment terms', (q) => q.paymentTerms ?? '');
+  pushOptional('Delivery / Warranty', csDeliveryWarranty);
+  pushOptional('Vendor remarks', (q) => q.remarks ?? '');
   pushSummary(
     'Status',
     quotations.map((q) => q.status),
@@ -658,11 +675,10 @@ export async function buildComparisonSheetXlsx(
     { fill: summaryFill, bold: true },
   );
 
-  ws.getColumn(1).width = 34;
-  ws.getColumn(2).width = 18;
-  ws.getColumn(3).width = 12;
-  ws.getColumn(4).width = 12;
-  for (let c = 5; c <= colCount; c++) {
+  ws.getColumn(1).width = 38;
+  ws.getColumn(2).width = 10;
+  ws.getColumn(3).width = 10;
+  for (let c = leftCols + 1; c <= colCount; c++) {
     ws.getColumn(c).width = 30;
   }
 
@@ -676,7 +692,7 @@ export async function buildComparisonSheetXlsx(
       // Top-right of brand row (row 1) — clear of navy title band
       ws.addImage(imgId, {
         tl: { col: Math.max(colCount - 1.15, 0), row: 0.12 },
-        ext: { width: 110, height: 48 },
+        ext: { width: 82, height: 36 },
         editAs: 'oneCell',
       });
     } catch (e) {
@@ -699,7 +715,13 @@ export async function buildComparisonSheetPdf(
   const { purchaseRequest: pr, quotations } = input;
   const { lineKeys, lineMeta } = buildCsLineRows(input);
 
-  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' });
+  const margin = 22;
+  // No bottom margin so PDFKit never auto-paginates mid-cell; page breaks are handled manually
+  const doc = new PDFDocument({
+    margins: { top: margin, left: margin, right: margin, bottom: 0 },
+    size: 'A4',
+    layout: 'landscape',
+  });
   bindPdfSafeText(doc);
   const chunks: Buffer[] = [];
   doc.on('data', (c) => chunks.push(c as Buffer));
@@ -709,18 +731,19 @@ export async function buildComparisonSheetPdf(
   });
 
   const pageW = doc.page.width;
-  const left = 36;
-  const right = pageW - 36;
-  const contentW = pageW - 72;
+  const left = margin;
+  const right = pageW - margin;
+  const contentW = right - left;
+  const pageBottom = doc.page.height - margin;
 
-  // Logo reserved on the right so the navy title never covers it (same idea as PO PDF)
-  const logoW = 72;
-  const logoH = 40;
+  // Compact header: company on the left, logo on the right of the same band
+  const logoW = 60;
+  const logoH = 30;
   let hasLogo = false;
   const logoBuf = loadLogoBuffer();
   if (logoBuf) {
     try {
-      doc.image(logoBuf, right - logoW, 22, { fit: [logoW, logoH], align: 'right' });
+      doc.image(logoBuf, right - logoW, margin - 6, { fit: [logoW, logoH], align: 'right' });
       hasLogo = true;
     } catch {
       /* optional */
@@ -731,196 +754,221 @@ export async function buildComparisonSheetPdf(
   doc
     .fillColor(BRAND.navyHex)
     .font('Helvetica-Bold')
-    .fontSize(12)
-    .text(companyTitle, left, 28, {
+    .fontSize(11)
+    .text(companyTitle, left, margin + 4, {
       width: contentW - (hasLogo ? logoW + 12 : 0),
     });
 
-  const bannerY = Math.max(doc.y, hasLogo ? 22 + logoH : 28) + 8;
-  doc.rect(left, bannerY, contentW, 26).fill(BRAND.navyHex);
+  const bannerY = Math.max(doc.y + 4, margin + (hasLogo ? 27 : 22));
+  doc.rect(left, bannerY, contentW, 18).fill(BRAND.navyHex);
   doc
     .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
-    .fontSize(16)
-    .text('COMPARISON SHEET', left, bannerY + 6, { width: contentW, align: 'center' });
-  doc.rect(left, bannerY + 26, contentW, 18).fill(BRAND.goldHex);
+    .fontSize(12)
+    .text('COMPARISON SHEET', left, bannerY + 4, { width: contentW, align: 'center' });
+  const metaText = [
+    `PR No.: ${pr.prNumber}`,
+    `Status: ${pr.status}`,
+    pr.projectName ? `Project: ${pr.projectName}` : '',
+  ]
+    .filter(Boolean)
+    .join('  |  ');
+  doc.font('Helvetica-Bold').fontSize(8);
+  const metaH = doc.heightOfString(metaText, { width: contentW - 8 }) + 6;
+  doc.rect(left, bannerY + 18, contentW, metaH).fill(BRAND.goldHex);
   doc
-    .font('Helvetica-Bold')
-    .fontSize(9)
     .fillColor(BRAND.navyHex)
-    .text(
-      [
-        `PR No.: ${pr.prNumber}`,
-        `Status: ${pr.status}`,
-        pr.projectName ? `Project: ${pr.projectName}` : '',
-      ]
-        .filter(Boolean)
-        .join('  |  '),
-      left,
-      bannerY + 30,
-      { width: contentW, align: 'center' },
-    );
-  doc.y = bannerY + 52;
+    .text(metaText, left + 4, bannerY + 21, { width: contentW - 8, align: 'center' });
+  doc.y = bannerY + 18 + metaH + 5;
 
-  const itemW = 135;
-  const makeW = 60;
-  const uomW = 38;
-  const qtyW = 42;
-  const leftColsW = itemW + makeW + uomW + qtyW;
-  const vendorW = Math.max(80, (contentW - leftColsW) / Math.max(quotations.length, 1));
-  const colW = [itemW, makeW, uomW, qtyW, ...quotations.map(() => vendorW)];
+  const vendorCount = Math.max(quotations.length, 1);
+  const itemW = vendorCount > 4 ? 130 : 170;
+  const uomW = 36;
+  const qtyW = 40;
+  const leftColsW = itemW + uomW + qtyW;
+  const vendorW = (contentW - leftColsW) / vendorCount;
+  const colW = [itemW, uomW, qtyW, ...quotations.map(() => vendorW)];
+  const summaryWidths = [leftColsW, ...quotations.map(() => vendorW)];
 
-  const drawRowWithWidths = (
-    cells: string[],
-    widths: number[],
-    opts?: { header?: boolean; total?: boolean },
-  ) => {
-    const startX = left;
-    doc.font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5);
-    let rowH = opts?.header ? 28 : 16;
-    for (let i = 0; i < cells.length; i++) {
-      const w = widths[i] ?? 80;
-      const hNeeded = doc.heightOfString(String(cells[i] ?? ''), { width: w - 6 }) + 10;
-      if (hNeeded > rowH) rowH = hNeeded;
-    }
-    if (doc.y + rowH > doc.page.height - 36) {
-      doc.addPage();
-    }
-    const drawY = doc.y;
-    let x = startX;
-    for (let i = 0; i < cells.length; i++) {
-      const w = widths[i] ?? 80;
-      doc.rect(x, drawY, w, rowH).fillAndStroke(
-        opts?.header ? BRAND.navyHex : opts?.total ? '#E8F5E9' : BRAND.whiteHex,
-        BRAND.borderHex,
-      );
-      // height matches measured rowH so wrap fits; reset y so sibling cells stay aligned
-      doc
-        .fillColor(opts?.header ? BRAND.whiteHex : BRAND.textHex)
-        .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
-        .fontSize(7.5)
-        .text(String(cells[i] ?? ''), x + 3, drawY + 4, {
-          width: w - 6,
-          height: rowH - 6,
-          align: i === 0 ? 'left' : 'center',
-        });
-      doc.y = drawY;
-      x += w;
-    }
-    doc.y = drawY + rowH;
-    doc.x = startX;
+  type CsRow = {
+    cells: string[];
+    widths: number[];
+    header?: boolean;
+    total?: boolean;
+    ref?: boolean;
   };
-
-  drawRowWithWidths(
-    [
-      'Item',
-      'Make',
-      'UOM',
-      'Qty',
-      ...quotations.map(
-        (q) =>
-          `${formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)}\n(${q.quotationNo})`,
-      ),
-    ],
-    colW,
-    { header: true },
-  );
+  const rows: CsRow[] = [
+    {
+      cells: [
+        'Item',
+        'UOM',
+        'Qty',
+        ...quotations.map((q) => formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)),
+      ],
+      widths: colW,
+      header: true,
+    },
+    {
+      cells: ['Quotation No.', ...quotations.map((q) => q.quotationNo)],
+      widths: summaryWidths,
+      ref: true,
+    },
+  ];
 
   for (const key of lineKeys) {
     const meta = lineMeta[key];
-    drawRowWithWidths(
-      [
+    rows.push({
+      cells: [
         meta?.itemLabel ?? key,
-        meta?.make ?? '—',
         meta?.uom ?? '—',
         meta ? String(meta.qty) : '—',
         ...quotations.map((q) => {
           const line = q.lines.find(
             (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
           );
-          return line ? `₹${money(Number(line.rate)).toFixed(2)}` : '—';
+          return String(csVendorQuoteCell(line, true));
         }),
       ],
-      colW,
-    );
+      widths: colW,
+    });
   }
 
-  const summaryWidths = [leftColsW, ...quotations.map(() => vendorW)];
-  const summary = (
-    label: string,
-    values: string[],
-    total?: boolean,
-  ) => drawRowWithWidths([label, ...values], summaryWidths, { total });
+  type Quote = CsExportInput['quotations'][number];
+  const summary = (label: string, pick: (q: Quote) => string, total?: boolean) =>
+    rows.push({ cells: [label, ...quotations.map(pick)], widths: summaryWidths, total });
+  const optional = (label: string, pick: (q: Quote) => string | null | undefined) => {
+    const values = quotations.map((q) => String(pick(q) ?? '').trim());
+    if (!values.some(Boolean)) return;
+    rows.push({
+      cells: [label, ...values.map((v) => v || '—')],
+      widths: summaryWidths,
+    });
+  };
 
-  summary(
-    'Subtotal',
-    quotations.map((q) => `₹${money(Number(q.totalAmount)).toFixed(2)}`),
-    true,
+  summary('Subtotal', (q) => `₹${money(Number(q.totalAmount)).toFixed(2)}`, true);
+  summary('GST', (q) => {
+    if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') return 'Inclusive';
+    if (q.gstTaxType === 'IGST') {
+      return `IGST ${q.igstRate ?? 0}% = ₹${money(Number(q.igstAmount ?? 0)).toFixed(2)}`;
+    }
+    const gstAmt = money(Number(q.cgstAmount ?? 0) + Number(q.sgstAmount ?? 0));
+    return `CGST ${q.cgstRate ?? 0}% + SGST ${q.sgstRate ?? 0}%${gstAmt > 0 ? ` = ₹${gstAmt.toFixed(2)}` : ''}`;
+  });
+  summary('Freight', (q) =>
+    (q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE'
+      ? 'Inclusive'
+      : `Extra ₹${money(Number(q.freightAmount ?? 0)).toFixed(2)}`,
   );
-  summary(
-    'GST',
-    quotations.map((q) => {
-      if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') return 'Inclusive';
-      if (q.gstTaxType === 'IGST') {
-        return `IGST ${q.igstRate ?? 0}% = ₹${money(Number(q.igstAmount ?? 0)).toFixed(2)}`;
-      }
-      return `CGST ${q.cgstRate ?? 0}% + SGST ${q.sgstRate ?? 0}%`;
-    }),
-  );
-  summary(
-    'Freight',
-    quotations.map((q) =>
-      (q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE'
-        ? 'Inclusive'
-        : `Extra ₹${money(Number(q.freightAmount ?? 0)).toFixed(2)}`,
-    ),
-  );
-  summary(
-    'Final amount',
-    quotations.map((q) => `₹${money(Number(q.finalAmount ?? q.totalAmount)).toFixed(2)}`),
-    true,
-  );
-  summary(
-    'Email',
-    quotations.map((q) => q.contactEmail || '—'),
-  );
-  summary(
-    'Address',
-    quotations.map((q) => q.address || '—'),
-  );
-  summary(
-    'GST No.',
-    quotations.map((q) => q.gstNo || '—'),
-  );
-  summary(
-    'PAN',
-    quotations.map((q) => q.panNo || '—'),
-  );
-  summary(
-    'Payment terms',
-    quotations.map((q) => q.paymentTerms || '—'),
-  );
-  summary(
-    'Delivery Day(s) / Work Period',
-    quotations.map((q) => (q.deliveryDays != null ? String(q.deliveryDays) : '—')),
-  );
-  summary(
-    'Warranty (months)',
-    quotations.map((q) => (q.warrantyMonths != null ? String(q.warrantyMonths) : '—')),
-  );
-  summary(
-    'Vendor remarks',
-    quotations.map((q) => q.remarks || '—'),
-  );
-  summary(
-    'Status',
-    quotations.map((q) => q.status),
-  );
-  summary(
-    'CS Rank',
-    quotations.map((q) => q.comparisonRank || '—'),
-    true,
-  );
+  summary('Final amount', (q) => `₹${money(Number(q.finalAmount ?? q.totalAmount)).toFixed(2)}`, true);
+  optional('Email', (q) => q.contactEmail);
+  optional('Address', (q) => q.address);
+  optional('GST No. / PAN', csGstPan);
+  optional('Payment terms', (q) => q.paymentTerms);
+  optional('Delivery / Warranty', csDeliveryWarranty);
+  optional('Vendor remarks', (q) => q.remarks);
+  summary('Status', (q) => q.status);
+  summary('CS Rank', (q) => q.comparisonRank || '—', true);
+
+  const fontFor = (r: CsRow) => (r.header || r.total ? 'Helvetica-Bold' : 'Helvetica');
+  const sizeFor = (r: CsRow, size: number) => (r.ref ? Math.max(size - 1, 5.5) : size);
+  const measure = (r: CsRow, size: number, pad: number) => {
+    doc.font(fontFor(r)).fontSize(sizeFor(r, size));
+    let h = sizeFor(r, size) + pad * 2;
+    r.cells.forEach((cell, i) => {
+      const needed = doc.heightOfString(String(cell ?? ''), { width: r.widths[i] - 6 }) + pad * 2;
+      if (needed > h) h = needed;
+    });
+    return h;
+  };
+
+  // Shrink the table to fit one page; long item lists fall back to normal size across pages
+  const available = pageBottom - doc.y;
+  const scales: Array<[number, number]> = [
+    [8, 3],
+    [7.5, 2.5],
+    [7, 2],
+    [6.5, 1.75],
+    [6, 1.5],
+  ];
+  let [fontSize, pad] = [7.5, 2.5];
+  for (const [s, p] of scales) {
+    const total = rows.reduce((sum, r) => sum + measure(r, s, p), 0);
+    if (total <= available) {
+      [fontSize, pad] = [s, p];
+      break;
+    }
+  }
+
+  const headerRows = rows.filter((r) => r.ref || r.header);
+  const headerH = headerRows.reduce((s, r) => s + measure(r, fontSize, pad), 0);
+
+  const paintRow = (r: CsRow, rowH: number) => {
+    const drawY = doc.y;
+    let x = left;
+    r.cells.forEach((cell, i) => {
+      const w = r.widths[i];
+      doc
+        .lineWidth(0.5)
+        .rect(x, drawY, w, rowH)
+        .fillAndStroke(
+          r.header ? BRAND.navyHex : r.total ? '#E8F5E9' : r.ref ? '#F8F1E3' : BRAND.whiteHex,
+          BRAND.borderHex,
+        );
+      doc
+        .fillColor(r.header ? BRAND.whiteHex : r.ref ? BRAND.mutedHex : BRAND.textHex)
+        .font(fontFor(r))
+        .fontSize(sizeFor(r, fontSize))
+        .text(String(cell ?? ''), x + 3, drawY + pad, {
+          width: w - 6,
+          align: i === 0 ? 'left' : 'center',
+        });
+      x += w;
+    });
+    doc.y = drawY + rowH;
+    doc.x = left;
+  };
+
+  const nextPage = () => {
+    doc.addPage();
+    doc.y = margin;
+    headerRows.forEach((h) => paintRow(h, measure(h, fontSize, pad)));
+  };
+
+  // Split a row taller than a full page so none of its text is lost
+  const splitCell = (text: string, width: number, maxH: number): [string, string] => {
+    if (doc.heightOfString(text, { width }) <= maxH) return [text, ''];
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (doc.heightOfString(text.slice(0, mid), { width }) <= maxH) lo = mid;
+      else hi = mid - 1;
+    }
+    const space = text.lastIndexOf(' ', lo);
+    const cut = space > lo / 2 ? space : Math.max(lo, 1);
+    return [text.slice(0, cut), text.slice(cut).trimStart()];
+  };
+
+  const drawRow = (r: CsRow) => {
+    const isHead = r.ref || r.header;
+    let current = r;
+    let rowH = measure(current, fontSize, pad);
+    if (!isHead && doc.y + rowH > pageBottom) nextPage();
+    while (!isHead && doc.y + rowH > pageBottom) {
+      const maxH = pageBottom - margin - headerH - pad * 2 - 2;
+      doc.font(fontFor(current)).fontSize(sizeFor(current, fontSize));
+      const parts = current.cells.map((c, i) => splitCell(String(c ?? ''), current.widths[i] - 6, maxH));
+      if (!parts.some((p) => p[1])) break;
+      const head = { ...current, cells: parts.map((p) => p[0]) };
+      paintRow(head, measure(head, fontSize, pad));
+      nextPage();
+      current = { ...current, cells: parts.map((p) => p[1]) };
+      rowH = measure(current, fontSize, pad);
+    }
+    paintRow(current, rowH);
+  };
+
+  rows.forEach(drawRow);
 
   doc.end();
   const buffer = await done;

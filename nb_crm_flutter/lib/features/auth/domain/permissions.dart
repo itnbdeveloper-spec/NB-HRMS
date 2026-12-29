@@ -139,8 +139,33 @@ class Permissions {
     return r == 'SYSTEMADMIN' || r == 'SYSTEMADMINISTRATOR' || r == 'ADMIN';
   }
 
+  static bool isItAdmin(String? role, [String? username]) {
+    String compact(String? value) =>
+        (value ?? '').toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    return compact(role) == 'ITADMIN' || compact(username) == 'ITADMIN';
+  }
+
   static bool isAdmin(String? role) {
     return isSuperAdmin(role) || isSystemAdmin(role);
+  }
+
+  static bool canViewAdminLoginLogs(
+    PermissionMap? perms,
+    String? employeeViewScope, [
+    String? role,
+    String? username,
+  ]) {
+    if (isItAdmin(role, username) || isAdmin(role)) return true;
+    return canAccessAdminPortal(perms, employeeViewScope, role);
+  }
+
+  static bool isEmployeeRole(String? role) {
+    final r = (role ?? '').toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    return r == 'EMPLOYEE';
+  }
+
+  static bool isCoreSystemRole(String? role, {bool isSystem = false}) {
+    return isSystem || isSuperAdmin(role) || isSystemAdmin(role) || isEmployeeRole(role);
   }
 
   static bool canCreateAdmins(String? role) {
@@ -517,13 +542,24 @@ class Permissions {
   }
 
   static bool canReadAttendance(PermissionMap? perms, [String? role]) {
-    if (isSuperAdmin(role)) return true;
+    if (isAdmin(role)) return true;
     return hasAnyFeatureOrParent(
       perms,
       const ['ATTENDANCE_PUNCH', 'ATTENDANCE_ADMIN', 'ATTENDANCE_LOCATIONS', 'ATTENDANCE_REPORTS'],
       'ATTENDANCE',
       'READ',
     );
+  }
+
+  /// Attendance Report tab: granted attendance permission, or admin designated by Superadmin.
+  static bool canViewAttendanceReport(
+    PermissionMap? perms,
+    String? role, {
+    bool companyAdminGranted = false,
+  }) {
+    if (companyAdminGranted || isAdmin(role)) return true;
+    return hasFeatureOrParent(perms, 'ATTENDANCE_REPORTS', 'ATTENDANCE', 'READ') ||
+        hasPermission(perms, 'ATTENDANCE_ADMIN', 'READ');
   }
 
   static bool canWriteAttendance(PermissionMap? perms, [String? role]) {

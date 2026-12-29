@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../logging/app_logger.dart';
 import '../network/app_config.dart';
+import '../network/dio_client.dart';
 import '../services/widget_sync_service.dart';
 import '../widgets/access_denied_screen.dart';
 import 'app_navigation.dart';
@@ -39,6 +40,8 @@ import '../../features/tracking_hub/presentation/screens/tracking_hub_employee_d
 import '../../features/admin/presentation/screens/admin_trips_screen.dart';
 import '../../features/admin/presentation/screens/admin_trip_replay_screen.dart';
 import '../../features/admin/presentation/screens/admin_audit_stub_screen.dart';
+import '../../features/admin/presentation/screens/admin_login_logs_screen.dart';
+import '../../features/admin/presentation/bloc/admin_login_logs_bloc.dart';
 import '../../features/admin/presentation/screens/admin_notification_settings_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/org/presentation/screens/institutes_screen.dart';
@@ -89,6 +92,9 @@ import '../../features/rbac/data/rbac_repository.dart';
 import '../../features/rbac/presentation/bloc/admin_users_bloc.dart';
 import '../../features/rbac/presentation/bloc/admin_roles_bloc.dart';
 import '../../features/rbac/presentation/bloc/admin_role_detail_bloc.dart';
+import '../../features/rbac/presentation/bloc/admin_employee_permission_bloc.dart';
+import '../../features/org/presentation/bloc/designations_bloc.dart';
+import '../../features/org/data/org_repository.dart';
 import '../../features/rbac/presentation/screens/admin_users_screen.dart';
 import '../../features/rbac/presentation/screens/admin_roles_screen.dart';
 import '../../features/rbac/presentation/screens/admin_role_detail_screen.dart';
@@ -340,6 +346,8 @@ GoRouter createAppRouter(AuthBloc authBloc) {
                 loc.startsWith('/leave/') ||
                 loc.startsWith('/approvals') ||
                 loc.startsWith('/admin/leaves');
+            final isAttendanceReport = loc == '/admin/attendance/report' ||
+                loc.startsWith('/admin/attendance/report/');
             final isAttendance = loc == '/attendance' ||
                 loc.startsWith('/attendance/') ||
                 loc.startsWith('/admin/attendance');
@@ -371,7 +379,14 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               next = defaultRoute;
             } else if (isLeave && !canLeave) {
               next = defaultRoute;
-            } else if (isAttendance && !canAttendance) {
+            } else if (isAttendanceReport &&
+                !Permissions.canViewAttendanceReport(
+                  perms,
+                  role,
+                  companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+                )) {
+              next = defaultRoute;
+            } else if (isAttendance && !isAttendanceReport && !canAttendance) {
               next = defaultRoute;
             } else if (isWorkforce && !canWorkforce) {
               next = defaultRoute;
@@ -1277,7 +1292,12 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           ),
           GoRoute(
             path: '/admin/designations',
-            builder: (context, state) => const DesignationsScreen(),
+            builder: (context, state) => BlocProvider(
+              create: (context) => DesignationsBloc(
+                orgRepository: context.read<OrgRepository>(),
+              ),
+              child: const DesignationsScreen(),
+            ),
           ),
           GoRoute(
             path: '/admin/employees',
@@ -1371,6 +1391,15 @@ GoRouter createAppRouter(AuthBloc authBloc) {
             builder: (context, state) => const AdminAuditStubScreen(),
           ),
           GoRoute(
+            path: '/admin/login-logs',
+            builder: (context, state) => BlocProvider(
+              create: (context) => AdminLoginLogsBloc(
+                dio: context.read<DioClient>(),
+              ),
+              child: const AdminLoginLogsScreen(),
+            ),
+          ),
+          GoRoute(
             path: '/admin/users',
             builder: (context, state) => BlocProvider(
               create: (context) => AdminUsersBloc(
@@ -1398,9 +1427,14 @@ GoRouter createAppRouter(AuthBloc authBloc) {
                 );
               }
               final name = state.uri.queryParameters['name'];
-              return AdminEmployeePermissionScreen(
-                userId: userId,
-                displayName: name,
+              return BlocProvider(
+                create: (context) => AdminEmployeePermissionBloc(
+                  rbacRepository: context.read<RbacRepository>(),
+                ),
+                child: AdminEmployeePermissionScreen(
+                  userId: userId,
+                  displayName: name,
+                ),
               );
             },
           ),

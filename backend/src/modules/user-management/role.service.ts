@@ -1,12 +1,36 @@
 import { prisma } from '../../config/prisma';
 import type { CreateRoleInput, UpdateRoleInput } from './types';
 import { isSuperAdminRole } from '../auth/permissions-map';
+import { canonicalRoleKey, isReservedAdminRoleName, toTitleCaseLabel } from '../../utils/displayName';
+import { findRoleByName } from './roleLookup';
+import { invalidateRolePermissionCache } from '../auth/permissions-map';
 
 function pickDesignationLabel(
   designations: Array<{ name: string; isAlias: boolean }>,
 ): string | null {
   const job = designations.find((d) => !d.isAlias);
   return job?.name ?? designations[0]?.name ?? null;
+}
+
+const CORE_ROLE_KEYS = ['SUPERADMIN', 'SYSTEMADMIN', 'ADMIN', 'EMPLOYEE'];
+
+async function purgeUnusedDeactivatedRoles() {
+  const inactive = await prisma.role.findMany({
+    where: { isActive: false, isSystem: false },
+    select: { id: true, name: true },
+  });
+  for (const role of inactive) {
+    if (CORE_ROLE_KEYS.includes(canonicalRoleKey(role.name))) continue;
+    const [users, designations, slots] = await Promise.all([
+      prisma.user.count({ where: { roleId: role.id } }),
+      prisma.designation.count({ where: { linkedRoleId: role.id } }),
+      prisma.positionSlot.count({ where: { linkedRoleId: role.id } }),
+    ]);
+    if (users || designations || slots) continue;
+    await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });
+    await prisma.role.delete({ where: { id: role.id } }).catch(() => null);
+    invalidateRolePermissionCache(role.id);
+  }
 }
 
 const roleInclude = {
@@ -24,6 +48,7 @@ export const roleService = {
     opts?: { positionsOnly?: boolean; designationsOnly?: boolean },
     requesterRole?: string | null,
   ) {
+    await purgeUnusedDeactivatedRoles();
     const isSuperAdmin = isSuperAdminRole(requesterRole);
     const where: {
       isActive?: boolean;
@@ -57,18 +82,17 @@ export const roleService = {
       where.id = { in: roleIds };
     } else if (opts?.designationsOnly === true) {
       // Roles explicitly tied to a designation, plus single core organization admin role
-      const allowedSystemRoles = ['ADMIN', 'EMPLOYEE'];
       where.OR = [
         { designations: { some: { isActive: true } } },
-        { name: { in: allowedSystemRoles } },
+        { name: { in: ['ADMIN', 'Admin', 'EMPLOYEE', 'Employee'] } },
       ];
     }
 
-    const roles = await prisma.role.findMany({
+    const roles = (await prisma.role.findMany({
       where,
       include: roleInclude,
       orderBy: [{ isSystem: 'desc' }, { name: 'asc' }],
-    });
+    })).filter((r) => isSuperAdmin || !isSuperAdminRole(r.name));
 
     return roles.map((r) => ({
       id:          r.id,
@@ -124,22 +148,20 @@ export const roleService = {
   },
 
   async create(input: CreateRoleInput, creatorId: string) {
-    const name = input.name.trim().toUpperCase().replace(/\s+/g, '_');
-    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) {
-      return {
-        error: 'Role name must be uppercase letters, numbers, and underscores (e.g. HR_MANAGER)',
-        status: 400,
-      } as const;
+    const name = toTitleCaseLabel(input.name);
+    if (!name) {
+      return { error: 'Role name is required', status: 400 } as const;
     }
 
-    if (['SUPERADMIN', 'SYSTEM_ADMIN', 'SYSTEMADMIN', 'ADMIN'].includes(name)) {
+    if (isReservedAdminRoleName(name)) {
       return {
         error: 'Role name is reserved for core system administrators',
         status: 400,
       } as const;
     }
 
-    const clash = await prisma.role.findUnique({ where: { name } });
+    await purgeUnusedDeactivatedRoles();
+    const clash = await findRoleByName(name);
     if (clash) return { error: 'Role name already exists', status: 409 } as const;
 
     const newRole = await prisma.role.create({
@@ -200,8 +222,9 @@ export const roleService = {
     const role = await prisma.role.findUnique({ where: { id } });
     if (!role) return { error: 'Role not found', status: 404 } as const;
 
-    if (input.name && input.name !== role.name) {
-      if (role.isSystem || ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'EMPLOYEE'].includes(role.name)) {
+    const nextName = input.name ? toTitleCaseLabel(input.name) : undefined;
+    if (nextName && nextName !== role.name) {
+      if (role.isSystem || ['SUPERADMIN', 'SYSTEMADMIN', 'ADMIN', 'EMPLOYEE'].includes(canonicalRoleKey(role.name))) {
         return { error: 'Cannot rename a core system role', status: 400 } as const;
       }
       const userCount = await prisma.user.count({ where: { roleId: id, isActive: true } });
@@ -211,51 +234,60 @@ export const roleService = {
           status: 409,
         } as const;
       }
-      const clash = await prisma.role.findUnique({ where: { name: input.name } });
-      if (clash) return { error: 'Role name already exists', status: 409 } as const;
+      const clash = await findRoleByName(nextName);
+      if (clash && clash.id !== id) return { error: 'Role name already exists', status: 409 } as const;
     }
 
     return prisma.role.update({
       where: { id },
       data: {
-        ...(input.name        ? { name: input.name }               : {}),
+        ...(nextName ? { name: nextName } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         updatedBy: updaterId,
       },
     });
   },
 
-  async softDelete(id: string, requesterId: string) {
+  async softDelete(id: string, _requesterId: string) {
     const role = await prisma.role.findUnique({
       where: { id },
-      include: { designations: { where: { isActive: true }, take: 1 } },
+      include: { designations: { take: 1 } },
     });
     if (!role) return { error: 'Role not found', status: 404 } as const;
 
-    if (role.isSystem || ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'EMPLOYEE'].includes(role.name)) {
+    if (role.isSystem || CORE_ROLE_KEYS.includes(canonicalRoleKey(role.name))) {
       return { error: 'Cannot delete a core system role', status: 400 } as const;
     }
 
     if (role.designations.length > 0) {
       return {
-        error: 'This role is linked to a designation. Remove or deactivate the designation instead.',
+        error: 'This role is linked to a designation. Delete the designation first.',
         status: 400,
       } as const;
     }
 
-    const userCount = await prisma.user.count({ where: { roleId: id, isActive: true } });
+    const userCount = await prisma.user.count({ where: { roleId: id } });
     if (userCount > 0) {
       return {
-        error: `Cannot delete role: ${userCount} active user(s) assigned`,
+        error: `Cannot delete role: ${userCount} user(s) assigned`,
         status: 409,
       } as const;
     }
 
-    await prisma.role.update({
-      where: { id },
-      data:  { isActive: false, updatedBy: requesterId },
-    });
+    const slotCount = await prisma.positionSlot.count({ where: { linkedRoleId: id } });
+    if (slotCount > 0) {
+      return {
+        error: `Cannot delete role: ${slotCount} position account(s) still use it`,
+        status: 409,
+      } as const;
+    }
 
-    return { message: 'Role deactivated' };
+    await prisma.$transaction([
+      prisma.rolePermission.deleteMany({ where: { roleId: id } }),
+      prisma.role.delete({ where: { id } }),
+    ]);
+    invalidateRolePermissionCache(id);
+
+    return { message: 'Role deleted' };
   },
 };

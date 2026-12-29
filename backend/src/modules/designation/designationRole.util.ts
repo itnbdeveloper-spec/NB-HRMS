@@ -2,6 +2,18 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { invalidateRolePermissionCache, invalidateUserRoleCache } from '../auth/permissions-map';
 import { invalidateRoleSessions } from '../user-management/permission.service';
+import { findRoleByName } from '../user-management/roleLookup';
+import { canonicalRoleKey, isReservedAdminRoleName, toTitleCaseLabel } from '../../utils/displayName';
+
+/** Dedicated admin logins must keep their admin role when designation sync runs. */
+function isProtectedAdminAccount(
+  username?: string | null,
+  employeeId?: number | null,
+  roleName?: string | null,
+): boolean {
+  if (String(username ?? '').trim().toLowerCase() === 'admin') return true;
+  return employeeId === 1 && isReservedAdminRoleName(roleName);
+}
 
 export function slugify(name: string): string {
   return name
@@ -20,7 +32,7 @@ async function copyRolePermissionsFromTemplate(
   targetRoleId: string,
   updatedBy?: string,
 ) {
-  const template = await tx.role.findUnique({ where: { name: templateRoleName } });
+  const template = await findRoleByName(templateRoleName, tx);
   if (!template) return;
 
   const perms = await tx.rolePermission.findMany({ where: { roleId: template.id } });
@@ -56,8 +68,8 @@ export async function resolveOrCreateRoleForDesignation(
 }> {
   const raw = designationNameOrId.trim();
   if (!raw) {
-    const defaultRole = await tx.role.findFirst({ where: { name: 'EMPLOYEE' } });
-    if (!defaultRole) throw new Error('EMPLOYEE role not found');
+    const defaultRole = await findRoleByName('EMPLOYEE', tx);
+    if (!defaultRole) throw new Error('Employee role not found');
     return {
       role: defaultRole,
       designation: { id: '', name: '', linkedRoleId: defaultRole.id },
@@ -96,7 +108,7 @@ export async function resolveOrCreateRoleForDesignation(
   }
 
   // 2. Search for matching existing Role (include inactive — unique name still blocks recreate)
-  const desigName = designation?.name ?? raw;
+  const desigName = designation?.name ?? (toTitleCaseLabel(raw) || raw);
   const code = roleCodeFromName(desigName);
   const normalized = desigName.trim().toUpperCase().replace(/[\s-]+/g, '_');
 
@@ -133,16 +145,14 @@ export async function resolveOrCreateRoleForDesignation(
     matchingRole =
       allRoles.find((r) => {
         const rSlug = slugify(r.name).replace(/s$/, '');
-        return rSlug === targetSlug && r.name.toUpperCase() !== 'ADMIN';
+        return rSlug === targetSlug && canonicalRoleKey(r.name) !== 'ADMIN';
       }) ?? null;
   }
 
   // 3. If no matching role exists at all, create one (handle unique race / leftover name)
   if (!matchingRole) {
-    const newRoleName = code || normalized || 'EMPLOYEE';
-    const sanitizedName = /^[A-Z][A-Z0-9_]*$/.test(newRoleName)
-      ? newRoleName
-      : `ROLE_${normalized}`;
+    const newRoleName = toTitleCaseLabel(desigName) || 'Employee';
+    const sanitizedName = newRoleName;
 
     try {
       matchingRole = await tx.role.create({
@@ -191,7 +201,7 @@ export async function resolveOrCreateRoleForDesignation(
 
     designation = await tx.designation.create({
       data: {
-        name: desigName,
+        name: toTitleCaseLabel(desigName) || desigName,
         slug: finalSlug,
         isAlias: false,
         linkedRoleId: matchingRole.id,
@@ -257,17 +267,15 @@ export async function syncEmployeeRoleFromDesignation(
     };
   }
 
-  // Preserve dedicated Admin accounts if not intended to be changed
-  if (emp.user.role?.name === 'ADMIN' && role.name !== 'ADMIN') {
-    // Only skip if the employee is the core System Admin
-    if (emp.user.username === 'admin' || emp.id === 1) {
-      return {
-        updated: false,
-        roleId: emp.user.roleId,
-        roleName: emp.user.role.name,
-        designationId: designation.id,
-      };
-    }
+  // Preserve dedicated Admin accounts. Role names are title-cased ("Admin",
+  // "System Administrator"), so this cannot compare against the old "ADMIN" string.
+  if (isProtectedAdminAccount(emp.user.username, emp.id, emp.user.role?.name)) {
+    return {
+      updated: false,
+      roleId: emp.user.roleId,
+      roleName: emp.user.role?.name ?? role.name,
+      designationId: designation.id,
+    };
   }
 
   const oldRoleId = emp.user.roleId;
@@ -312,7 +320,7 @@ export async function syncAllEmployeeRolesWithDesignations(): Promise<{ synced: 
         generalInfo: { isNot: null },
       },
       include: {
-        user: { select: { id: true, roleId: true, role: { select: { name: true } } } },
+        user: { select: { id: true, username: true, roleId: true, role: { select: { name: true } } } },
         generalInfo: { select: { designation: true, designationId: true } },
       },
     });
@@ -322,8 +330,8 @@ export async function syncAllEmployeeRolesWithDesignations(): Promise<{ synced: 
       const desig = emp.generalInfo?.designation?.trim();
       if (!desig) continue;
 
-      // Skip system admin account
-      if (emp.user?.role?.name === 'ADMIN' && emp.id === 1) continue;
+      // Skip the dedicated admin account even after role names were title-cased.
+      if (isProtectedAdminAccount(emp.user?.username, emp.id, emp.user?.role?.name)) continue;
 
       const result = await syncEmployeeRoleFromDesignation(emp.id, desig, 'system-startup');
       if (result?.updated) {

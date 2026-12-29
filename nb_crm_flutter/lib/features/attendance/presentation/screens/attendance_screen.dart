@@ -15,6 +15,7 @@ import '../../../../core/tour/models/tour_models.dart';
 import '../../../../core/tour/widgets/tour_target.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
+import '../../../profile/data/profile_repository.dart';
 import '../../data/attendance_repository.dart';
 import '../../domain/attendance_models.dart';
 import '../../../leave/presentation/widgets/leave_shared_widgets.dart';
@@ -292,9 +293,16 @@ class _AttendanceViewState extends State<_AttendanceView> {
       if (mounted) {
         context.read<AttendanceBloc>().add(AttendanceRefreshRequested(employeeId: empId));
         final authUser = context.read<AuthBloc>().state.user;
+        var employeeCode = authUser?.employeeCode?.trim();
+        if ((employeeCode == null || employeeCode.isEmpty) && authUser?.employeeId != null) {
+          try {
+            final profile = await context.read<ProfileRepository>().getProfile(authUser!.employeeId!);
+            employeeCode = profile.generalInfo?.employeeCode?.trim();
+          } catch (_) {}
+        }
         unawaited(WidgetSyncService.syncAttendance(
           employeeName: authUser?.name ?? 'Employee',
-          employeeCode: authUser?.employeeId?.toString(),
+          employeeCode: (employeeCode != null && employeeCode.isNotEmpty) ? employeeCode : null,
         ));
       }
     } finally {
@@ -319,9 +327,16 @@ class _AttendanceViewState extends State<_AttendanceView> {
 
     final webGate = state.webGate;
     final webAllowed = !kIsWeb || (webGate?.allowed == true);
-    final canAdmin = Permissions.canAdminAttendance(
+    final canAdmin = Permissions.isAdmin(auth.user?.role) ||
+        auth.user?.companyAdminGranted == true ||
+        Permissions.canAdminAttendance(
+          auth.permissions,
+          auth.user?.role ?? '',
+        );
+    final canReport = Permissions.canViewAttendanceReport(
       auth.permissions,
-      auth.user?.role ?? '',
+      auth.user?.role,
+      companyAdminGranted: auth.user?.companyAdminGranted ?? false,
     );
 
     // Punch In/Out is only for the current calendar day (IST).
@@ -580,7 +595,7 @@ class _AttendanceViewState extends State<_AttendanceView> {
             if (auth.user?.employeeId != null && webAllowed) ...[
               _buildBiometricCard(context, state, auth, isDark),
             ],
-            if (canAdmin) ...[
+            if (canAdmin || canReport) ...[
               Row(
                 children: [
                   Container(
@@ -604,37 +619,43 @@ class _AttendanceViewState extends State<_AttendanceView> {
                 ],
               ),
               const SizedBox(height: 12),
-              _AttendanceWorkspaceTile(
-                icon: Icons.admin_panel_settings_rounded,
-                title: 'Manage Attendance',
-                subtitle: 'Policy, manual punches & all employees',
-                color: const Color(0xFF16a34a),
-                onTap: () => context.go('/admin/attendance'),
-              ),
-              const SizedBox(height: 10),
-              _AttendanceWorkspaceTile(
-                icon: Icons.summarize_rounded,
-                title: 'Attendance Report',
-                subtitle: 'Day-wise monthly or employee-wise Excel export',
-                color: const Color(0xFF0F766E),
-                onTap: () => context.go('/admin/attendance/report'),
-              ),
-              const SizedBox(height: 10),
-              _AttendanceWorkspaceTile(
-                icon: Icons.fingerprint_rounded,
-                title: 'Device Attendance',
-                subtitle: 'Raw biometric data & sync into calendar',
-                color: const Color(0xFF2563eb),
-                onTap: () => context.go('/admin/attendance/device'),
-              ),
-              const SizedBox(height: 10),
-              _AttendanceWorkspaceTile(
-                icon: Icons.map_rounded,
-                title: 'Manage Geofenced Zones',
-                subtitle: 'Set attendance areas on the map',
-                color: const Color(0xFFC5A059),
-                onTap: () => context.go('/admin/attendance/locations'),
-              ),
+              if (canAdmin) ...[
+                _AttendanceWorkspaceTile(
+                  icon: Icons.admin_panel_settings_rounded,
+                  title: 'Manage Attendance',
+                  subtitle: 'Policy, manual punches & all employees',
+                  color: const Color(0xFF16a34a),
+                  onTap: () => context.go('/admin/attendance'),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (canReport) ...[
+                _AttendanceWorkspaceTile(
+                  icon: Icons.summarize_rounded,
+                  title: 'Attendance Report',
+                  subtitle: 'Day-wise monthly or employee-wise Excel export',
+                  color: const Color(0xFF0F766E),
+                  onTap: () => context.go('/admin/attendance/report'),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (canAdmin) ...[
+                _AttendanceWorkspaceTile(
+                  icon: Icons.fingerprint_rounded,
+                  title: 'Device Attendance',
+                  subtitle: 'Raw biometric data & sync into calendar',
+                  color: const Color(0xFF2563eb),
+                  onTap: () => context.go('/admin/attendance/device'),
+                ),
+                const SizedBox(height: 10),
+                _AttendanceWorkspaceTile(
+                  icon: Icons.map_rounded,
+                  title: 'Manage Geofenced Zones',
+                  subtitle: 'Set attendance areas on the map',
+                  color: const Color(0xFFC5A059),
+                  onTap: () => context.go('/admin/attendance/locations'),
+                ),
+              ],
               const SizedBox(height: 28),
               Row(
                 children: [

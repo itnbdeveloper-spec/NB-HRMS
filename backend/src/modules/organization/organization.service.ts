@@ -1,4 +1,4 @@
-import { prisma } from '../../config/prisma';
+import { isIsolatedTenantContext, prisma } from '../../config/prisma';
 import { emitErpUpdate } from '../collaboration/socket';
 import {
   assertRequiredCompanyFields,
@@ -9,6 +9,20 @@ import {
 
 function normalizeCode(code: string): string {
   return code.trim().toUpperCase().replace(/\s+/g, '_');
+}
+
+/** Platform registry rows for other tenant companies must not appear in this company's org lists. */
+function companyOrganizationWhere(extra?: { activeOnly?: boolean }) {
+  return {
+    deletedAt: null,
+    ...(extra?.activeOnly ? { isActive: true } : {}),
+    ...(isIsolatedTenantContext() ? {} : { databaseUrl: null }),
+  };
+}
+
+function isTenantRegistryOrg(row: { databaseUrl?: string | null; databaseName?: string | null }) {
+  if (isIsolatedTenantContext()) return false;
+  return Boolean(row.databaseUrl) || String(row.databaseName ?? '').startsWith('nb_tenant_');
 }
 
 function mapOrg(row: {
@@ -91,7 +105,7 @@ export const organizationService = {
   async list(options?: { activeOnly?: boolean }) {
     await this.syncFromLookups();
     const rows = await prisma.organization.findMany({
-      where: options?.activeOnly ? { isActive: true } : undefined,
+      where: companyOrganizationWhere(options),
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
     return rows.map(mapOrg);
@@ -99,7 +113,7 @@ export const organizationService = {
 
   async getById(id: string) {
     const row = await prisma.organization.findUnique({ where: { id } });
-    if (!row) throw new Error('Organization not found');
+    if (!row || row.deletedAt || isTenantRegistryOrg(row)) throw new Error('Organization not found');
     return mapOrg(row);
   },
 
@@ -116,7 +130,8 @@ export const organizationService = {
     const clash = await prisma.organization.findFirst({
       where: { OR: [{ code }, { name }] },
     });
-    if (clash) throw new Error('Organization code or name already exists');
+    if (clash?.isActive && !clash.deletedAt) throw new Error('Organization code or name already exists');
+    if (clash) await this.remove(clash.id);
 
     const profile = companyProfileToPrismaData(data);
     const row = await prisma.organization.create({
@@ -145,7 +160,9 @@ export const organizationService = {
 
   async update(id: string, data: OrganizationUpdateInput) {
     const current = await prisma.organization.findUnique({ where: { id } });
-    if (!current) throw new Error('Organization not found');
+    if (!current || current.deletedAt || isTenantRegistryOrg(current)) {
+      throw new Error('Organization not found');
+    }
 
     const code = data.code !== undefined ? normalizeCode(data.code) : undefined;
     const name = data.name !== undefined ? data.name.trim() : undefined;
@@ -208,15 +225,15 @@ export const organizationService = {
       where: { id },
       include: { _count: { select: { childInstitutes: true } } },
     });
-    if (!current) throw new Error('Organization not found');
+    if (!current || current.deletedAt || isTenantRegistryOrg(current)) {
+      throw new Error('Organization not found');
+    }
 
     if (current._count.childInstitutes > 0) {
-      return mapOrg(
-        await prisma.organization.update({
-          where: { id },
-          data: { isActive: false },
-        }),
-      );
+      await prisma.institute.updateMany({
+        where: { parentOrganizationId: id },
+        data: { parentOrganizationId: null },
+      });
     }
 
     await prisma.organization.delete({ where: { id } });

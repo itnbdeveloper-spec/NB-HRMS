@@ -472,14 +472,14 @@ class ErpPurchaseQuotationLine {
         'amount': amount,
       };
 
-  ErpPurchaseQuotationLine copyWith({double? rate}) {
+  ErpPurchaseQuotationLine copyWith({double? rate, String? brand}) {
     final r = rate ?? this.rate;
     return ErpPurchaseQuotationLine(
       id: id,
       purchaseRequestLineId: purchaseRequestLineId,
       materialId: materialId,
       itemCode: itemCode,
-      brand: brand,
+      brand: brand ?? this.brand,
       itemName: itemName,
       unitCode: unitCode,
       size: size,
@@ -655,6 +655,74 @@ class ErpPurchaseComparisonSheet {
   }
 }
 
+class ErpPoRegisterLine {
+  const ErpPoRegisterLine({
+    required this.id,
+    required this.itemName,
+    this.materialName,
+    this.itemCode,
+    this.categoryCode,
+    this.categoryName,
+    this.brand,
+    this.size,
+    this.unitCode,
+    this.hsnCode,
+    this.qty = 0,
+    this.rate,
+    this.amount,
+  });
+
+  final String id;
+  final String itemName;
+  final String? materialName;
+  final String? itemCode;
+  final String? categoryCode;
+  final String? categoryName;
+  final String? brand;
+  final String? size;
+  final String? unitCode;
+  final String? hsnCode;
+  final double qty;
+  final double? rate;
+  final double? amount;
+
+  String get label => [itemName, brand, size]
+      .whereType<String>()
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .join(' · ');
+
+  String get searchText => [
+        itemName,
+        materialName,
+        itemCode,
+        categoryCode,
+        categoryName,
+        brand,
+        size,
+        hsnCode,
+      ].whereType<String>().join(' ').toLowerCase();
+
+  factory ErpPoRegisterLine.fromJson(Map<String, dynamic> json) {
+    double? num(Object? v) => v == null ? null : double.tryParse('$v');
+    return ErpPoRegisterLine(
+      id: json['id']?.toString() ?? '',
+      itemName: json['itemName']?.toString() ?? '',
+      materialName: json['materialName']?.toString(),
+      itemCode: json['itemCode']?.toString(),
+      categoryCode: json['categoryCode']?.toString(),
+      categoryName: json['categoryName']?.toString(),
+      brand: json['brand']?.toString(),
+      size: json['size']?.toString(),
+      unitCode: json['unitCode']?.toString(),
+      hsnCode: json['hsnCode']?.toString(),
+      qty: num(json['qty']) ?? 0,
+      rate: num(json['rate']),
+      amount: num(json['amount']),
+    );
+  }
+}
+
 class ErpPoRegisterItem {
   const ErpPoRegisterItem({
     required this.source,
@@ -664,7 +732,12 @@ class ErpPoRegisterItem {
     this.orderDate,
     this.status,
     this.totalAmount,
+    this.projectId,
     this.projectName,
+    this.projectStatus,
+    this.projectActive,
+    this.prNumber,
+    this.lines = const [],
     this.fileUrl,
     this.fileName,
     this.mimeType,
@@ -679,7 +752,12 @@ class ErpPoRegisterItem {
   final DateTime? orderDate;
   final String? status;
   final double? totalAmount;
+  final String? projectId;
   final String? projectName;
+  final String? projectStatus;
+  final bool? projectActive;
+  final String? prNumber;
+  final List<ErpPoRegisterLine> lines;
   final String? fileUrl;
   final String? fileName;
   final String? mimeType;
@@ -688,6 +766,13 @@ class ErpPoRegisterItem {
 
   bool get isUploaded => source.toUpperCase() == 'UPLOADED';
   bool get isSystem => !isUploaded;
+
+  bool get isOngoingProject {
+    if ((projectId ?? projectName ?? '').trim().isEmpty) return false;
+    if (projectActive == false) return false;
+    final s = (projectStatus ?? 'ACTIVE').trim().toUpperCase();
+    return s == 'ACTIVE' || s == 'ONGOING' || s == 'IN_PROGRESS';
+  }
 
   String get displayNumber {
     final n = poNumber?.trim();
@@ -706,7 +791,17 @@ class ErpPoRegisterItem {
       orderDate: DateTime.tryParse(json['orderDate']?.toString() ?? ''),
       status: json['status']?.toString(),
       totalAmount: json['totalAmount'] == null ? null : double.tryParse('${json['totalAmount']}'),
+      projectId: json['projectId']?.toString(),
       projectName: json['projectName']?.toString(),
+      projectStatus: json['projectStatus']?.toString(),
+      projectActive: json['projectActive'] is bool ? json['projectActive'] as bool : null,
+      prNumber: json['prNumber']?.toString(),
+      lines: json['lines'] is List
+          ? (json['lines'] as List)
+              .whereType<Map>()
+              .map((e) => ErpPoRegisterLine.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : const [],
       fileUrl: json['fileUrl']?.toString(),
       fileName: json['fileName']?.toString(),
       mimeType: json['mimeType']?.toString(),

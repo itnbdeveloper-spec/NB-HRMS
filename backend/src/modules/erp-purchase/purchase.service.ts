@@ -40,6 +40,30 @@ const dateOnly = (v: unknown) => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
+function mimeFromPoFileName(fileName: string, fallback?: string | null) {
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.xlsx')) {
+    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  }
+  if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+  const fb = String(fallback ?? '').trim();
+  return fb || 'application/octet-stream';
+}
+
+function looksLikeStoredPoFile(buffer: Buffer, fileName: string) {
+  if (!buffer || buffer.length < 4) return false;
+  const start = buffer.subarray(0, 64).toString('utf8').trim().toLowerCase();
+  if (start.startsWith('<!doctype') || start.startsWith('<html') || start.startsWith('{')) {
+    return false;
+  }
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return buffer.subarray(0, 4).toString() === '%PDF';
+  if (lower.endsWith('.xlsx')) return buffer[0] === 0x50 && buffer[1] === 0x4b;
+  if (lower.endsWith('.xls')) return buffer[0] === 0xd0 && buffer[1] === 0xcf;
+  return true;
+}
+
 const SETTINGS_KEY = 'DEFAULT';
 
 function settingsFyMeta(
@@ -1375,6 +1399,7 @@ export const purchaseService = {
         "order_date" DATE,
         "file_name" TEXT NOT NULL,
         "file_url" TEXT NOT NULL,
+        "file_bytes" BYTEA,
         "mime_type" TEXT,
         "remarks" TEXT,
         "uploaded_by" TEXT,
@@ -1387,6 +1412,10 @@ export const purchaseService = {
       CREATE INDEX IF NOT EXISTS "erp_uploaded_purchase_orders_order_date_idx"
         ON "erp_uploaded_purchase_orders"("order_date")
     `);
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "erp_uploaded_purchase_orders"
+        ADD COLUMN IF NOT EXISTS "file_bytes" BYTEA
+    `);
   },
 
   async listPurchaseOrderRegister() {
@@ -1394,7 +1423,33 @@ export const purchaseService = {
     const [systemRows, uploadedRows] = await Promise.all([
       prisma.erpPurchaseOrder.findMany({
         include: {
-          purchaseRequest: { select: { project: { select: { id: true, name: true } } } },
+          purchaseRequest: {
+            select: {
+              prNumber: true,
+              project: { select: { id: true, name: true, statusCode: true, isActive: true } },
+              lines: {
+                select: { materialId: true, itemName: true, itemCode: true, categoryCode: true },
+              },
+            },
+          },
+          items: {
+            orderBy: { sortOrder: 'asc' },
+            select: {
+              id: true,
+              materialId: true,
+              itemName: true,
+              brand: true,
+              unitCode: true,
+              size: true,
+              hsnCode: true,
+              orderedQty: true,
+              rate: true,
+              amount: true,
+              material: {
+                select: { name: true, itemCode: true, categoryCode: true, brand: true, size: true },
+              },
+            },
+          },
         },
         orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
       }),
@@ -1406,29 +1461,70 @@ export const purchaseService = {
     const projectIds = [
       ...new Set(systemRows.map((r) => r.projectId).filter((id): id is string => !!id)),
     ];
-    const projects = projectIds.length
-      ? await prisma.erpProject.findMany({
-          where: { id: { in: projectIds } },
-          select: { id: true, name: true },
-        })
-      : [];
-    const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+    const [projects, categories] = await Promise.all([
+      projectIds.length
+        ? prisma.erpProject.findMany({
+            where: { id: { in: projectIds } },
+            select: { id: true, name: true, statusCode: true, isActive: true },
+          })
+        : Promise.resolve([]),
+      prisma.systemLookup.findMany({
+        where: { category: 'INVENTORY_CATEGORY' },
+        select: { code: true, label: true },
+      }),
+    ]);
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const categoryLabelByCode = new Map(categories.map((c) => [c.code, c.label]));
 
-    const system = systemRows.map((r) => ({
-      source: 'SYSTEM' as const,
-      id: r.id,
-      poNumber: r.poNumber,
-      vendorName: r.vendorName,
-      orderDate: r.orderDate,
-      status: r.status,
-      totalAmount: r.totalAmount,
-      projectName: r.purchaseRequest?.project?.name ?? (r.projectId ? projectNameById.get(r.projectId) ?? null : null),
-      fileUrl: null,
-      fileName: null,
-      mimeType: null,
-      remarks: r.remarks,
-      createdAt: r.createdAt,
-    }));
+    const system = systemRows.map((r) => {
+      const project =
+        r.purchaseRequest?.project ?? (r.projectId ? projectById.get(r.projectId) ?? null : null);
+      const prLines = r.purchaseRequest?.lines ?? [];
+      const lines = r.items.map((it) => {
+        const prLine =
+          (it.materialId ? prLines.find((l) => l.materialId === it.materialId) : undefined) ??
+          prLines.find((l) => l.itemName.trim().toLowerCase() === it.itemName.trim().toLowerCase());
+        const categoryCode = it.material?.categoryCode || prLine?.categoryCode || null;
+        return {
+          id: it.id,
+          materialId: it.materialId,
+          itemName: it.itemName,
+          materialName: it.material?.name ?? null,
+          itemCode: it.material?.itemCode || prLine?.itemCode || null,
+          categoryCode,
+          categoryName: categoryCode
+            ? categoryLabelByCode.get(categoryCode) ?? categoryCode.replace(/_/g, ' ')
+            : null,
+          brand: it.brand || it.material?.brand || null,
+          size: it.size || it.material?.size || null,
+          unitCode: it.unitCode,
+          hsnCode: it.hsnCode,
+          qty: Number(it.orderedQty),
+          rate: it.rate == null ? null : Number(it.rate),
+          amount: it.amount == null ? null : Number(it.amount),
+        };
+      });
+      return {
+        source: 'SYSTEM' as const,
+        id: r.id,
+        poNumber: r.poNumber,
+        vendorName: r.vendorName,
+        orderDate: r.orderDate,
+        status: r.status,
+        totalAmount: r.totalAmount,
+        projectId: project?.id ?? r.projectId ?? null,
+        projectName: project?.name ?? null,
+        projectStatus: project?.statusCode ?? null,
+        projectActive: project?.isActive ?? null,
+        prNumber: r.purchaseRequest?.prNumber ?? null,
+        lines,
+        fileUrl: null,
+        fileName: null,
+        mimeType: null,
+        remarks: r.remarks,
+        createdAt: r.createdAt,
+      };
+    });
 
     const uploaded = uploadedRows.map((r) => ({
       source: 'UPLOADED' as const,
@@ -1464,7 +1560,22 @@ export const purchaseService = {
     if (!allowed) {
       throw new Error('Upload an Excel (.xls, .xlsx) or PDF purchase order');
     }
-    const fileUrl = await uploadService.uploadToCloudinary(file, 'erp/purchase/uploaded-pos');
+    const mimeType = mimeFromPoFileName(original, file.mimetype);
+    if (!file.buffer?.length) {
+      throw new Error('Uploaded purchase order file is empty');
+    }
+    if (!looksLikeStoredPoFile(file.buffer, original)) {
+      throw new Error('Uploaded file is not a valid Excel or PDF purchase order');
+    }
+    let fileUrl = `db://erp-uploaded-po/${randomUUID()}`;
+    try {
+      fileUrl = await uploadService.uploadRawOriginal(
+        { ...file, originalname: original, mimetype: mimeType },
+        'erp/purchase/uploaded-pos',
+      );
+    } catch {
+      // Original bytes are stored in the database; Cloudinary is only a backup.
+    }
     const orderDateRaw = str(body.orderDate);
     let orderDate: Date | null = null;
     if (orderDateRaw) {
@@ -1480,7 +1591,8 @@ export const purchaseService = {
         orderDate,
         fileName: original,
         fileUrl,
-        mimeType: file.mimetype ?? null,
+        fileBytes: new Uint8Array(file.buffer),
+        mimeType,
         remarks: str(body.remarks),
         uploadedBy: uploadedBy ?? null,
       },
@@ -1499,6 +1611,36 @@ export const purchaseService = {
       remarks: row.remarks,
       createdAt: row.createdAt,
     };
+  },
+
+  async downloadUploadedPurchaseOrder(id: string) {
+    await this.ensureUploadedPurchaseOrderTable();
+    const row = await prisma.erpUploadedPurchaseOrder.findUnique({ where: { id } });
+    if (!row) throw new Error('Uploaded purchase order not found');
+    const fileName = row.fileName || 'purchase-order';
+    const mimeType = mimeFromPoFileName(fileName, row.mimeType);
+
+    const stored = row.fileBytes ? Buffer.from(row.fileBytes) : null;
+    if (stored && stored.length > 0) {
+      if (!looksLikeStoredPoFile(stored, fileName)) {
+        throw new Error('Stored purchase order file is not the original Excel or PDF');
+      }
+      return { buffer: stored, fileName, mimeType };
+    }
+
+    if (!row.fileUrl || row.fileUrl.startsWith('db://')) {
+      throw new Error('Original purchase order file is missing');
+    }
+
+    const fetched = await uploadService.fetchRawOriginalBytes(row.fileUrl);
+    if (!looksLikeStoredPoFile(fetched.buffer, fileName)) {
+      throw new Error('Stored purchase order file could not be downloaded in its original format');
+    }
+    await prisma.erpUploadedPurchaseOrder.update({
+      where: { id: row.id },
+      data: { fileBytes: new Uint8Array(fetched.buffer) },
+    });
+    return { buffer: fetched.buffer, fileName, mimeType };
   },
 
   async deleteUploadedPurchaseOrder(id: string) {
