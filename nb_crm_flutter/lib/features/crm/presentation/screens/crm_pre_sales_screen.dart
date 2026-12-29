@@ -169,6 +169,36 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   String _displayPhone(String? phone) =>
       displayCrmPhone(phone, showFull: _showFullPhoneNumbers());
 
+  Widget _buildNriBadge({required bool isDark}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0284C7).withValues(alpha: isDark ? 0.25 : 0.12),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: const Color(0xFF0284C7).withValues(alpha: 0.45),
+          width: 0.8,
+        ),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.public_rounded, size: 11, color: Color(0xFF0284C7)),
+          SizedBox(width: 3),
+          Text(
+            'NRI',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF0284C7),
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _onTabChanged() {
     if (_tabController.indexIsChanging) return;
     // Lazily load call recordings only when that tab is opened.
@@ -1977,6 +2007,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
                         final isBulkSelected = _bulkTransferSelectedIds.contains(lead.id);
                         final isFocusLead = _focusLeadId != null && lead.id == _focusLeadId;
+                        final isNri = lead.isNriLead;
                         return DataRow(
                           color: isFocusLead
                               ? WidgetStateProperty.all(
@@ -1985,6 +2016,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               : isAdmin && isBulkSelected
                               ? WidgetStateProperty.all(
                                   const Color(0xFF6366F1).withValues(alpha: isDark ? 0.12 : 0.06),
+                                )
+                              : isNri
+                              ? WidgetStateProperty.all(
+                                  const Color(0xFF0284C7).withValues(alpha: isDark ? 0.14 : 0.06),
                                 )
                               : null,
                           cells: [
@@ -2482,6 +2517,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               }
 
                               final isNameCol = keyLower == 'client_name' || keyLower == 'name' || keyLower == 'customer_name';
+                              final isPhoneCol = keyLower == 'phone' || keyLower == 'mobile' || keyLower == 'contact' || keyLower == 'phone_number';
                               return DataCell(
                                 isNameCol
                                     ? Row(
@@ -2504,19 +2540,39 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                               ),
                                             ),
                                           ),
-                                Text(
+                                          Text(
                                             cellValue.isEmpty ? '-' : cellValue,
                                             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                                           ),
+                                          if (isNri) ...[
+                                            const SizedBox(width: 6),
+                                            _buildNriBadge(isDark: isDark),
+                                          ],
+                                        ],
+                                      )
+                                    : isPhoneCol && isNri
+                                    ? Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            cellValue.isEmpty ? '-' : cellValue,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF0284C7),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          _buildNriBadge(isDark: isDark),
                                         ],
                                       )
                                     : Text(
-                                  cellValue.isEmpty ? '-' : cellValue,
-                                  style: TextStyle(
-                                    fontSize: 13,
+                                        cellValue.isEmpty ? '-' : cellValue,
+                                        style: const TextStyle(
+                                          fontSize: 13,
                                           fontWeight: FontWeight.normal,
-                                  ),
-                                ),
+                                        ),
+                                      ),
                               );
                             }),
 
@@ -2814,19 +2870,24 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
           final isBulkSelected = _bulkTransferSelectedIds.contains(lead.id);
           final isFocusLead = _focusLeadId != null && lead.id == _focusLeadId;
+          final isNri = lead.isNriLead;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             decoration: BoxDecoration(
-              color: cardBg,
+              color: isNri
+                  ? (isDark ? const Color(0xFF0C2233) : const Color(0xFFF0F9FF))
+                  : cardBg,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: isFocusLead
                     ? const Color(0xFF0EA5E9)
                     : isBulkSelected
                         ? primaryColor
-                        : borderColor,
-                width: isFocusLead || isBulkSelected ? 1.6 : 1,
+                        : isNri
+                            ? const Color(0xFF0284C7).withValues(alpha: 0.5)
+                            : borderColor,
+                width: isFocusLead || isBulkSelected ? 1.6 : (isNri ? 1.2 : 1),
               ),
               boxShadow: [
                 BoxShadow(
@@ -2915,6 +2976,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (isNri) ...[
+                            const SizedBox(width: 6),
+                            _buildNriBadge(isDark: isDark),
+                          ],
                           const SizedBox(width: 6),
                           _buildStatusDropdown(context, lead, canAlterLead, salesUsers),
                         ],
@@ -2942,7 +3007,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.phone_rounded, size: 14, color: textMuted),
+                            Icon(Icons.phone_rounded, size: 14, color: isNri ? const Color(0xFF0284C7) : textMuted),
                             const SizedBox(width: 6),
                             Expanded(
                               child: SelectableText(
@@ -2951,7 +3016,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: lead.phone.isNotEmpty
-                                      ? (isDark ? Colors.white : const Color(0xFF1E293B))
+                                      ? (isNri
+                                          ? const Color(0xFF0284C7)
+                                          : (isDark ? Colors.white : const Color(0xFF1E293B)))
                                       : textMuted,
                                 ),
                               ),

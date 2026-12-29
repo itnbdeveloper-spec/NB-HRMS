@@ -28,6 +28,7 @@ export interface CreateCampaignDto {
   module?: string;
   copyFromCampaignId?: string;
   assignedTelecallerIds?: number[];
+  nriTelecallerIds?: number[];
   assignmentMode?: 'ROUND_ROBIN' | 'SPECIFIC';
 }
 
@@ -40,6 +41,7 @@ export interface UpdateCampaignDto {
   startDate?: string;
   isActive?: boolean;
   assignedTelecallerIds?: number[];
+  nriTelecallerIds?: number[];
   assignmentMode?: 'ROUND_ROBIN' | 'SPECIFIC';
 }
 

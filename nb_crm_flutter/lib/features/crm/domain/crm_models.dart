@@ -76,6 +76,7 @@ class CrmCampaign {
   /// Active + bin — does not shrink when leads move to Bin.
   final int totalLeadsCount;
   final List<int> assignedTelecallerIds;
+  final List<int> nriTelecallerIds;
   final String assignmentMode;
 
   const CrmCampaign({
@@ -97,6 +98,7 @@ class CrmCampaign {
     this.binLeadsCount = 0,
     this.totalLeadsCount = 0,
     this.assignedTelecallerIds = const [],
+    this.nriTelecallerIds = const [],
     this.assignmentMode = 'ROUND_ROBIN',
   });
 
@@ -153,6 +155,10 @@ class CrmCampaign {
               ?.map((e) => (e as num).toInt())
               .toList() ??
           const [],
+      nriTelecallerIds: (json['nriTelecallerIds'] as List?)
+              ?.map((e) => (e as num).toInt())
+              .toList() ??
+          const [],
       assignmentMode: json['assignmentMode'] as String? ?? 'ROUND_ROBIN',
     );
   }
@@ -170,6 +176,7 @@ class CrmCampaign {
         'module': module,
         'isActive': isActive,
         'assignedTelecallerIds': assignedTelecallerIds,
+        'nriTelecallerIds': nriTelecallerIds,
         'assignmentMode': assignmentMode,
       };
 }
@@ -362,6 +369,8 @@ class CrmLead {
   final DateTime createdAt;
   final DateTime updatedAt;
   final CrmFollowUp? latestFollowUp;
+  final bool? isNri;
+  final String? countryCode;
 
   const CrmLead({
     required this.id,
@@ -393,7 +402,36 @@ class CrmLead {
     required this.createdAt,
     required this.updatedAt,
     this.latestFollowUp,
+    this.isNri,
+    this.countryCode,
   });
+
+  /// True when the lead's phone number is non-Indian (international / NRI).
+  /// Uses backend-computed `isNri` when available (accurate even if phone is masked),
+  /// with a client-side fallback for unmasked numbers.
+  bool get isNriLead {
+    if (isNri != null) return isNri!;
+    final cc = (countryCode ??
+            customFields['countryCode']?.toString() ??
+            customFields['isd']?.toString() ??
+            '')
+        .replaceAll(RegExp(r'[^0-9]'), '');
+    if (cc.isNotEmpty) {
+      return cc != '91';
+    }
+    final raw = phone.trim();
+    if (raw.isEmpty || raw.contains('*')) return false;
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 7) return false;
+    if (raw.startsWith('+') || raw.startsWith('00')) {
+      final stripped = raw.startsWith('00') ? digits.substring(2) : digits;
+      return !stripped.startsWith('91');
+    }
+    if (digits.length == 10) return false;
+    if (digits.length == 11 && digits.startsWith('0')) return false;
+    if (digits.length == 12 && digits.startsWith('91')) return false;
+    return digits.length > 10;
+  }
 
   bool get isWaitingList => (telecallerId == null && assignedToId == null) || (status == CrmStatus.notStarted && telecallerId == null);
 
@@ -529,6 +567,8 @@ class CrmLead {
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.now(),
       latestFollowUp: followUp,
+      isNri: json['isNri'] as bool?,
+      countryCode: json['countryCode']?.toString(),
     );
   }
 

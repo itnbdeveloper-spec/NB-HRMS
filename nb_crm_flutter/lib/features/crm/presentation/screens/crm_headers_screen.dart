@@ -1190,6 +1190,8 @@ class _CrmHeadersView extends StatelessWidget {
     final descCtrl = TextEditingController();
     DateTime selectedDate = DateTime.now();
     List<int> selectedTelecallerIds = [];
+    List<int> selectedNriTelecallerIds = [];
+    bool assignNriSeparately = false;
     String assignmentMode = 'ROUND_ROBIN';
     String platform = 'GOOGLE';
     List<CrmSalesUser> employees = [];
@@ -1385,6 +1387,18 @@ class _CrmHeadersView extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 14),
+                    _buildNriTelecallerSection(
+                      context: context,
+                      employees: employees,
+                      assignNriSeparately: assignNriSeparately,
+                      selectedNriTelecallerIds: selectedNriTelecallerIds,
+                      onToggleMode: (separate) => setDialogState(() {
+                        assignNriSeparately = separate;
+                        if (!separate) selectedNriTelecallerIds = [];
+                      }),
+                      onUpdatedIds: (updated) => setDialogState(() => selectedNriTelecallerIds = updated),
+                    ),
+                    const SizedBox(height: 14),
 
                     const Text('Description (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 6),
@@ -1447,6 +1461,7 @@ class _CrmHeadersView extends StatelessWidget {
                           'description': descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
                           'module': 'PRE_SALES',
                           'assignedTelecallerIds': selectedTelecallerIds,
+                          'nriTelecallerIds': assignNriSeparately ? selectedNriTelecallerIds : <int>[],
                           'assignmentMode': assignmentMode,
                         }),
                       );
@@ -1456,6 +1471,125 @@ class _CrmHeadersView extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildNriTelecallerSection({
+    required BuildContext context,
+    required List<CrmSalesUser> employees,
+    required bool assignNriSeparately,
+    required List<int> selectedNriTelecallerIds,
+    required ValueChanged<bool> onToggleMode,
+    required ValueChanged<List<int>> onUpdatedIds,
+  }) {
+    final selectedNriEmployees = employees.where((e) => selectedNriTelecallerIds.contains(e.employeeId)).toList();
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0EA5E9).withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.public_rounded, size: 16, color: Color(0xFF0284C7)),
+              SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'NRI Leads Assignment (Non-India Numbers)',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Route international / NRI phone numbers to the same or a dedicated telecaller(s).',
+            style: TextStyle(fontSize: 11, color: Colors.grey),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('Same as campaign', style: TextStyle(fontSize: 11)),
+                selected: !assignNriSeparately,
+                onSelected: (_) => onToggleMode(false),
+              ),
+              ChoiceChip(
+                label: const Text('Another telecaller(s)', style: TextStyle(fontSize: 11)),
+                selected: assignNriSeparately,
+                onSelected: (_) => onToggleMode(true),
+              ),
+            ],
+          ),
+          if (assignNriSeparately) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: () => _showTelecallerCheckboxDialog(
+                context: context,
+                employees: employees,
+                initialSelected: selectedNriTelecallerIds,
+                onConfirmed: onUpdatedIds,
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.45)),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.checklist_rounded, size: 18, color: Color(0xFF0284C7)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        selectedNriTelecallerIds.isEmpty
+                            ? 'Select NRI telecaller(s)...'
+                            : '${selectedNriTelecallerIds.length} NRI telecaller(s) selected',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: selectedNriTelecallerIds.isEmpty ? FontWeight.normal : FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const Icon(Icons.arrow_drop_down_rounded),
+                  ],
+                ),
+              ),
+            ),
+            if (selectedNriEmployees.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: selectedNriEmployees.map((emp) {
+                  return Chip(
+                    avatar: CircleAvatar(
+                      radius: 10,
+                      backgroundColor: const Color(0xFF0284C7).withValues(alpha: 0.15),
+                      child: Text(
+                        emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : '?',
+                        style: const TextStyle(fontSize: 10, color: Color(0xFF0284C7)),
+                      ),
+                    ),
+                    label: Text(emp.fullName, style: const TextStyle(fontSize: 11)),
+                    deleteIcon: const Icon(Icons.close, size: 14),
+                    onDeleted: () {
+                      final next = List<int>.from(selectedNriTelecallerIds)..remove(emp.employeeId);
+                      onUpdatedIds(next);
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
+        ],
       ),
     );
   }
@@ -2007,6 +2141,8 @@ class _CrmHeadersView extends StatelessWidget {
     final adIdCtrl = TextEditingController(text: camp.adId ?? '');
     final descCtrl = TextEditingController(text: camp.description ?? '');
     List<int> selectedTelecallerIds = List.from(camp.assignedTelecallerIds);
+    List<int> selectedNriTelecallerIds = List.from(camp.nriTelecallerIds);
+    bool assignNriSeparately = camp.nriTelecallerIds.isNotEmpty;
     String assignmentMode = camp.assignmentMode.isNotEmpty ? camp.assignmentMode : 'ROUND_ROBIN';
     String platform = camp.platform.isNotEmpty ? camp.platform.toUpperCase() : 'WEBHOOK';
     List<CrmSalesUser> employees = [];
@@ -2161,6 +2297,18 @@ class _CrmHeadersView extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 14),
+                    _buildNriTelecallerSection(
+                      context: context,
+                      employees: employees,
+                      assignNriSeparately: assignNriSeparately,
+                      selectedNriTelecallerIds: selectedNriTelecallerIds,
+                      onToggleMode: (separate) => setDialogState(() {
+                        assignNriSeparately = separate;
+                        if (!separate) selectedNriTelecallerIds = [];
+                      }),
+                      onUpdatedIds: (updated) => setDialogState(() => selectedNriTelecallerIds = updated),
+                    ),
+                    const SizedBox(height: 14),
 
                     TextField(
                       controller: descCtrl,
@@ -2186,6 +2334,7 @@ class _CrmHeadersView extends StatelessWidget {
                       'platform': platform,
                       'description': descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
                       'assignedTelecallerIds': selectedTelecallerIds,
+                      'nriTelecallerIds': assignNriSeparately ? selectedNriTelecallerIds : <int>[],
                       'assignmentMode': assignmentMode,
                     }),
                   );
@@ -2342,13 +2491,25 @@ class _CampaignAllocationPanelState extends State<_CampaignAllocationPanel> {
           ),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              assigneeCount == 0
-                  ? 'No assignees → uses punched-in telecaller Waiting List pool.'
-                  : assigneeCount == 1
-                      ? '1 assignee → all leads go to them (no Waiting List for this campaign).'
-                      : '$assigneeCount assignees → round-robin among them only. If none free/punched-in, leads wait on Waiting List.',
-              style: TextStyle(fontSize: 11, color: widget.textMuted),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  assigneeCount == 0
+                      ? 'No assignees → uses punched-in telecaller Waiting List pool.'
+                      : assigneeCount == 1
+                          ? '1 assignee → all leads go to them (no Waiting List for this campaign).'
+                          : '$assigneeCount assignees → round-robin among them only. If none free/punched-in, leads wait on Waiting List.',
+                  style: TextStyle(fontSize: 11, color: widget.textMuted),
+                ),
+                if (widget.campaign.nriTelecallerIds.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '🌐 NRI leads → routed separately to ${widget.campaign.nriTelecallerIds.length} NRI telecaller(s).',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF0284C7)),
+                  ),
+                ],
+              ],
             ),
           ),
           if (_loading)

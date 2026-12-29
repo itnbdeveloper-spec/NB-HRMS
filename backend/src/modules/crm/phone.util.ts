@@ -341,3 +341,15 @@ export function isDummyOrPlaceholderPhone(digits: string): boolean {
   if (['1234567890', '0123456789', '9876543210', '0000000000'].includes(digits)) return true;
   return false;
 }
+
+/**
+ * Returns true if the phone number belongs to a non-Indian (international/NRI) country code.
+ * Standard Indian numbers (+91, 91..., 0..., or 10-digit domestic) return false.
+ */
+export function isNriPhone(rawPhone: any, rawCountryCode?: any): boolean {
+  const norm = normalizePhoneWithCountryCode(rawPhone, rawCountryCode);
+  if (!norm.isStandard || isDummyOrPlaceholderPhone(norm.nationalNumber)) {
+    return false;
+  }
+  return Boolean(norm.countryCode && norm.countryCode !== '91');
+}

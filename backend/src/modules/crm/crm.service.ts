@@ -44,6 +44,7 @@ import {
   normalizePhoneWithCountryCode,
   isCountryCodeHeader,
   isDummyOrPlaceholderPhone,
+  isNriPhone,
 } from './phone.util';
 import {
   clearPortalOtp,
@@ -569,6 +570,7 @@ export const crmService = {
         startDate: c.startDate,
         module: c.module,
         assignedTelecallerIds: (c as any).assignedTelecallerIds || [],
+        nriTelecallerIds: (c as any).nriTelecallerIds || [],
         assignmentMode: (c as any).assignmentMode || 'ROUND_ROBIN',
         isActive: c.isActive,
         columnsCount: c._count.columns,
@@ -625,6 +627,7 @@ export const crmService = {
         module,
         scope,
         assignedTelecallerIds: (dto.assignedTelecallerIds || []).map(Number).filter((n) => !isNaN(n) && n > 0),
+        nriTelecallerIds: (dto.nriTelecallerIds || []).map(Number).filter((n) => !isNaN(n) && n > 0),
         assignmentMode: dto.assignmentMode || 'ROUND_ROBIN',
         isActive: true,
       },
@@ -684,6 +687,9 @@ export const crmService = {
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
         ...(dto.assignedTelecallerIds !== undefined && {
           assignedTelecallerIds: (dto.assignedTelecallerIds || []).map(Number).filter((n) => !isNaN(n) && n > 0),
+        }),
+        ...(dto.nriTelecallerIds !== undefined && {
+          nriTelecallerIds: (dto.nriTelecallerIds || []).map(Number).filter((n) => !isNaN(n) && n > 0),
         }),
         ...(dto.assignmentMode !== undefined && { assignmentMode: dto.assignmentMode }),
       },
@@ -919,14 +925,32 @@ export const crmService = {
 
     const campaignScope = campaign.scope || 'NB_DEVELOPER';
 
+    const rawCountryCode =
+      normalizedPayload['Country_Code'] ||
+      normalizedPayload['country_code'] ||
+      normalizedPayload['countryCode'] ||
+      normalizedPayload['ISD'] ||
+      normalizedPayload['isd'] ||
+      '';
+    const norm = normalizePhoneWithCountryCode(rawPhone, rawCountryCode);
+    const isNriInbound = isNriPhone(rawPhone, rawCountryCode);
+
     // Campaign assignee routing (any role — not telecaller-only):
     // 1 person  → all leads to them, never Waiting List
     // 2+ people → round-robin / least-loaded among them (capacity + punch); else WL
     // 0 people  → global telecaller waiting-list pool
+    // If lead is NRI and campaign has nriTelecallerIds configured, route to nriTelecallerIds instead.
     let webhookAssignedTelecallerId: number | null = null;
-    const campaignAssignedIds = Array.isArray((campaign as any).assignedTelecallerIds)
+    const baseCampaignAssignedIds = Array.isArray((campaign as any).assignedTelecallerIds)
       ? (campaign as any).assignedTelecallerIds.map(Number).filter((n: number) => !isNaN(n) && n > 0)
       : [];
+    const nriCampaignAssignedIds = Array.isArray((campaign as any).nriTelecallerIds)
+      ? (campaign as any).nriTelecallerIds.map(Number).filter((n: number) => !isNaN(n) && n > 0)
+      : [];
+    const campaignAssignedIds =
+      isNriInbound && nriCampaignAssignedIds.length > 0
+        ? nriCampaignAssignedIds
+        : baseCampaignAssignedIds;
     const isSingleCampaignAssignee = campaignAssignedIds.length === 1;
     const isMultiCampaignAssignees = campaignAssignedIds.length > 1;
     // Sticky / no-WL only when exactly one person owns the campaign
@@ -1013,7 +1037,6 @@ export const crmService = {
     // If an active lead with the same canonical phone already exists in this scope,
     // do NOT create a duplicate lead row! Instead, append the new inquiry into the existing lead's
     // activity history and notify/log follow-up for the telecaller.
-    const norm = normalizePhoneWithCountryCode(rawPhone);
     let existingLead: any = null;
 
     if (norm.isStandard && norm.nationalNumber.length >= 7) {
@@ -1892,10 +1915,14 @@ export const crmService = {
       }
       custom = stripAdminOnlyLeadCustomFields(custom, isAdmin);
       const creatorName = custom.createdByName || (item.createdById ? creatorMap.get(item.createdById) : undefined);
+      const phoneNorm = normalizePhoneWithCountryCode(item.phone, custom.countryCode || custom.isd);
+      const isNri = isNriPhone(item.phone, custom.countryCode || custom.isd);
       return {
         ...item,
         customFields: custom,
         createdByName: creatorName,
+        isNri,
+        countryCode: phoneNorm.isStandard ? phoneNorm.countryCode : '',
       };
     });
 
@@ -6988,7 +7015,7 @@ export const crmService = {
       campaignIds.length > 0
         ? await prisma.crmCampaign.findMany({
             where: { id: { in: campaignIds } },
-            select: { id: true, name: true, assignedTelecallerIds: true, assignmentMode: true },
+            select: { id: true, name: true, assignedTelecallerIds: true, nriTelecallerIds: true, assignmentMode: true },
           })
         : [];
     const campaignById = new Map(campaigns.map((c) => [c.id, c]));
@@ -7056,9 +7083,17 @@ export const crmService = {
 
     for (const lead of queuedLeads) {
       const camp = lead.campaignId ? campaignById.get(lead.campaignId) : null;
-      const assignedIds = Array.isArray((camp as any)?.assignedTelecallerIds)
+      const baseAssignedIds = Array.isArray((camp as any)?.assignedTelecallerIds)
         ? (camp as any).assignedTelecallerIds.map(Number).filter((n: number) => !isNaN(n) && n > 0)
         : [];
+      const nriAssignedIds = Array.isArray((camp as any)?.nriTelecallerIds)
+        ? (camp as any).nriTelecallerIds.map(Number).filter((n: number) => !isNaN(n) && n > 0)
+        : [];
+      const leadCf = (lead.customFields as any) || {};
+      const isNriLead = isNriPhone(lead.phone, leadCf.countryCode || leadCf.isd);
+      const useNriPool = isNriLead && nriAssignedIds.length > 0;
+      const assignedIds = useNriPool ? nriAssignedIds : baseAssignedIds;
+      const poolSuffix = useNriPool ? ':nri' : '';
 
       let poolIds: number[] = [];
       let campaignScoped = false;
@@ -7071,7 +7106,7 @@ export const crmService = {
         singleCampaignOwner = true;
         poolIds = await this.resolveActiveAssigneeIds(assignedIds);
         if (poolIds.length === 0) poolIds = assignedIds;
-        cacheKey = `camp-single:${lead.campaignId}:${poolIds[0] || assignedIds[0]}`;
+        cacheKey = `camp-single${poolSuffix}:${lead.campaignId}:${poolIds[0] || assignedIds[0]}`;
       } else if (assignedIds.length > 1) {
         // 2+ people → round-robin among them only (punch + capacity); else stay on WL
         campaignScoped = true;
@@ -7081,7 +7116,7 @@ export const crmService = {
           if (await this.isPunchedInToday(id)) punched.push(id);
         }
         poolIds = punched; // if nobody punched in among assignees → leave on WL
-        cacheKey = `camp-rr:${lead.campaignId}:${poolIds.join(',')}`;
+        cacheKey = `camp-rr${poolSuffix}:${lead.campaignId}:${poolIds.join(',')}`;
       } else {
         // No campaign assignees → classic telecaller waiting-list pool
         poolIds = globalEligibleIds;
@@ -7465,18 +7500,25 @@ export const crmService = {
       campaignIds.length > 0
         ? await prisma.crmCampaign.findMany({
             where: { id: { in: campaignIds } },
-            select: { id: true, assignedTelecallerIds: true, assignmentMode: true },
+            select: { id: true, assignedTelecallerIds: true, nriTelecallerIds: true, assignmentMode: true },
           })
         : [];
     // Only single-assignee campaigns are sticky (never reclaim to WL).
     // Multi-assignee campaigns still use untouched → WL → re-dispatch among that pool.
     const dedicatedCampaignAssignee = new Map<string, number>();
+    const dedicatedNriAssignee = new Map<string, number>();
     for (const c of campaigns) {
       const ids = Array.isArray((c as any).assignedTelecallerIds)
         ? (c as any).assignedTelecallerIds.map(Number).filter((n: number) => !isNaN(n) && n > 0)
         : [];
       if (ids.length === 1) {
         dedicatedCampaignAssignee.set(c.id, ids[0]);
+      }
+      const nriIds = Array.isArray((c as any).nriTelecallerIds)
+        ? (c as any).nriTelecallerIds.map(Number).filter((n: number) => !isNaN(n) && n > 0)
+        : [];
+      if (nriIds.length === 1) {
+        dedicatedNriAssignee.set(c.id, nriIds[0]);
       }
     }
 
@@ -7508,6 +7550,11 @@ export const crmService = {
       }
       // Full campaign assigned to one person (or SPECIFIC) — keep leads with that telecaller.
       if (lead.campaignId && lead.telecallerId != null) {
+        const isNriLead = isNriPhone(lead.phone, custom.countryCode || custom.isd);
+        const dedicatedNriId = isNriLead ? dedicatedNriAssignee.get(lead.campaignId) : undefined;
+        if (dedicatedNriId != null && Number(lead.telecallerId) === Number(dedicatedNriId)) {
+          continue;
+        }
         const dedicatedId = dedicatedCampaignAssignee.get(lead.campaignId);
         if (dedicatedId != null && Number(lead.telecallerId) === Number(dedicatedId)) {
           continue;
