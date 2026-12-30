@@ -970,6 +970,7 @@ export class HubApiService {
         channelPartnerName: lead.channelPartnerName,
         hubPartnerId: lead.hubPartnerId,
         relationType,
+        ownership: relationType,
         assignedToName: lead.assignedTo?.generalInfo?.fullName || null,
         currentlyHandledById: cf.currentlyHandledById ?? null,
         currentlyHandledByName: cf.currentlyHandledByName || null,
