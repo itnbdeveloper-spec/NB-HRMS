@@ -221,7 +221,10 @@ export function buildCatalogTree(modules: CatalogModule[] = MODULES): {
 
   return {
     categories: categories.map((category) => {
-      const rows = (byCategory.get(category) ?? []).slice().sort(
+      const rows = (byCategory.get(category) ?? [])
+        .filter((mod) => mod.key !== 'FIN_CRM_POST_SALES')
+        .slice()
+        .sort(
         (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name),
       );
       const roots = rows.filter((r) => !r.parentKey && !r.isFeature);

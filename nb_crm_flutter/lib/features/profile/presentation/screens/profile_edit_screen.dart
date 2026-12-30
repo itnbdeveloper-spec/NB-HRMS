@@ -570,7 +570,7 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
             originallyVerified: _originalInstituteVerified,
           ),
           _buildHelperChip(
-            'At least one email is required (personal or official). Changing an email marks it Unverified — that employee must verify via OTP on next login.',
+            'At least one email is required (personal or official). Personal and official emails must be different. Changing an email marks it Unverified — that employee must verify via OTP on next login.',
           ),
           _positionDropdown(ref),
           const SizedBox(height: 8),
@@ -1017,6 +1017,18 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Personal email must be a Gmail address')),
+          );
+        }
+        return;
+      }
+      if (personalEmail.isNotEmpty &&
+          instituteEmail.isNotEmpty &&
+          personalEmail.toLowerCase() == instituteEmail.toLowerCase()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Personal email and official email must be different'),
+            ),
           );
         }
         return;
@@ -2112,7 +2124,7 @@ class _EditAddressTabState extends ConsumerState<EditAddressTab> {
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text(
-              'At least one email is required (personal or official). Changing email marks it Unverified. Employee must OTP-verify on next login.',
+              'At least one email is required (personal or official). Personal and official emails must be different. Changing email marks it Unverified. Employee must OTP-verify on next login.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
           ),
@@ -2171,6 +2183,29 @@ class _EditAddressTabState extends ConsumerState<EditAddressTab> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Provide a personal email or an official email'),
+          ),
+        );
+      }
+      return;
+    }
+    final personalEmail = (local['personalEmail'] as String?)?.trim() ?? '';
+    final instituteEmail = (local['instituteEmail'] as String?)?.trim() ?? '';
+    if (personalEmail.isNotEmpty &&
+        !personalEmail.toLowerCase().endsWith('@gmail.com')) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Personal email must be a Gmail address')),
+        );
+      }
+      return;
+    }
+    if (personalEmail.isNotEmpty &&
+        instituteEmail.isNotEmpty &&
+        personalEmail.toLowerCase() == instituteEmail.toLowerCase()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Personal email and official email must be different'),
           ),
         );
       }

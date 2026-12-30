@@ -1640,6 +1640,17 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
       );
       return;
     }
+    if (personalEmail.isNotEmpty &&
+        institutionalEmail.isNotEmpty &&
+        personalEmail.toLowerCase() == institutionalEmail.toLowerCase()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Personal email and official email must be different'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     final data = {

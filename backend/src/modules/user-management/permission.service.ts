@@ -602,7 +602,9 @@ export const permissionService = {
       },
       orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
     });
-    return modules.map((m) => ({
+    return modules
+      .filter((m) => m.key !== 'FIN_CRM_POST_SALES')
+      .map((m) => ({
       key: m.key,
       name: m.name,
       description: m.description,

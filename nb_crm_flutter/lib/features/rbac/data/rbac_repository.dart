@@ -268,6 +268,7 @@ class RbacRepository {
         }
         return raw
             .map((e) => SystemModule.fromJson(Map<String, dynamic>.from(e as Map)))
+            .where((module) => module.key != 'FIN_CRM_POST_SALES')
             .toList();
       },
     );

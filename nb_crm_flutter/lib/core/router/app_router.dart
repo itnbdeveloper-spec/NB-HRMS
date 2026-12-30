@@ -443,8 +443,15 @@ GoRouter createAppRouter(AuthBloc authBloc) {
             } else if (loc.startsWith('/crm/virtual-building') &&
                 (!Permissions.canReadCrmSales(perms, role) && !Permissions.canReadCrmVisitorDesk(perms, role))) {
               next = '/access-denied?module=Virtual%20Building';
-            } else if (loc.startsWith('/crm/post-sales') && !Permissions.canReadCrmPostSales(perms, role)) {
-              next = '/access-denied?module=Post%20Sales';
+            } else if (loc.startsWith('/crm/post-sales') &&
+                !Permissions.canReadCrmPostSales(
+                  perms,
+                  role,
+                  CrmRepository.crmScopeNotifier.value,
+                )) {
+              next = CrmRepository.crmScopeNotifier.value == 'NB_FINSERVE'
+                  ? '/crm/dashboard'
+                  : '/access-denied?module=Post%20Sales';
             } else if (loc.startsWith('/crm/bin') && !Permissions.canReadCrmBin(perms, role)) {
               next = '/access-denied?module=CRM%20Bin';
             } else if (loc.startsWith('/crm/settings') && !Permissions.canReadCrmSettings(perms, role)) {
@@ -700,6 +707,12 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           ),
           GoRoute(
             path: '/crm/post-sales',
+            redirect: (context, state) {
+              if (CrmRepository.crmScopeNotifier.value == 'NB_FINSERVE') {
+                return '/crm/dashboard';
+              }
+              return null;
+            },
             builder: (context, state) => const CrmPostSalesScreen(),
           ),
           GoRoute(

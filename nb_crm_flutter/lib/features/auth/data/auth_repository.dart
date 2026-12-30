@@ -152,10 +152,13 @@ class AuthRepository {
     );
   }
 
-  Future<int> sendEmailOtp(String email) {
+  Future<int> sendEmailOtp(String email, {String? kind}) {
     return _dio.postEnvelope<int>(
       'otp/send',
-      data: {'email': email},
+      data: {
+        'email': email,
+        if (kind != null && kind.isNotEmpty) 'kind': kind,
+      },
       parse: (raw) {
         if (raw is Map && raw['cooldownSeconds'] is int) {
           return raw['cooldownSeconds'] as int;
@@ -168,10 +171,15 @@ class AuthRepository {
   Future<({bool needsEmailVerification})> verifyEmailOtp({
     required String email,
     required String otp,
+    String? kind,
   }) {
     return _dio.postEnvelope(
       'otp/verify',
-      data: {'email': email, 'otp': otp},
+      data: {
+        'email': email,
+        'otp': otp,
+        if (kind != null && kind.isNotEmpty) 'kind': kind,
+      },
       parse: (raw) {
         if (raw is! Map) {
           return (needsEmailVerification: false);
@@ -179,6 +187,35 @@ class AuthRepository {
         final map = Map<String, dynamic>.from(raw);
         return (
           needsEmailVerification: map['needsEmailVerification'] == true,
+        );
+      },
+    );
+  }
+
+  Future<({bool needsEmailVerification, List<PendingEmail> emails})> updateOwnEmail({
+    required String kind,
+    required String? email,
+  }) {
+    return _dio.patchEnvelope(
+      'otp/email',
+      data: {'kind': kind, 'email': email},
+      parse: (raw) {
+        if (raw is! Map) {
+          throw const FormatException('Invalid email update payload');
+        }
+        final map = Map<String, dynamic>.from(raw);
+        final list = <PendingEmail>[];
+        final emailsRaw = map['emails'];
+        if (emailsRaw is List) {
+          for (final item in emailsRaw) {
+            if (item is Map) {
+              list.add(PendingEmail.fromJson(Map<String, dynamic>.from(item)));
+            }
+          }
+        }
+        return (
+          needsEmailVerification: map['needsEmailVerification'] == true,
+          emails: list,
         );
       },
     );

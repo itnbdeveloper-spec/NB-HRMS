@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -94,9 +95,17 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
     final textMuted = isDark ? const Color(0xFFB3ADA0) : const Color(0xFF64748B);
     const primary = Color(0xFF16A34A);
     final wide = MediaQuery.sizeOf(context).width >= 1000;
+    final crmScope = CrmRepository.crmScopeNotifier.value;
+    if (crmScope == 'NB_FINSERVE') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go('/crm/dashboard');
+      });
+      return const Scaffold(body: SizedBox.shrink());
+    }
     final canWrite = Permissions.canWriteCrmPostSales(
       context.watch<AuthBloc>().state.permissions,
       context.watch<AuthBloc>().state.user?.role,
+      crmScope,
     );
 
     return Scaffold(

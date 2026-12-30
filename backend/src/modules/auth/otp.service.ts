@@ -1,6 +1,10 @@
 import { prisma } from '../../config/prisma';
 import { getRedisClient } from '../../config/redis';
 import { isSmtpConfigured, sendOtpEmail } from '../../utils/mailer';
+import {
+  assertLocalProfileEmails,
+  normalizeEmail,
+} from '../personal-education/emailPair.util';
 
 const OTP_EXPIRY_SECONDS = 300; // 5 minutes
 const OTP_RESEND_COOLDOWN_SECONDS = 120; // 2 minutes
@@ -14,20 +18,20 @@ export type PendingEmail = {
   verified: boolean;
 };
 
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
 function generateOtp(): string {
   return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
+function otpEmailKey(email: string): string {
+  return normalizeEmail(email) ?? email.trim().toLowerCase();
+}
+
 function getOtpKey(email: string): string {
-  return `otp:${normalizeEmail(email)}`;
+  return `otp:${otpEmailKey(email)}`;
 }
 
 function getCooldownKey(email: string): string {
-  return `otp_cooldown:${normalizeEmail(email)}`;
+  return `otp_cooldown:${otpEmailKey(email)}`;
 }
 
 function httpError(message: string, status: number): Error & { status: number } {
@@ -86,19 +90,94 @@ export const otpService = {
     return status.needsEmailVerification;
   },
 
-  async assertOwnsEmail(employeeId: number | null, email: string): Promise<PendingEmailKind> {
+  async assertOwnsEmail(
+    employeeId: number | null,
+    email: string,
+    kind?: PendingEmailKind,
+  ): Promise<PendingEmailKind> {
     if (employeeId == null) {
       throw httpError('Position accounts do not have employee emails to verify', 400);
     }
     const addr = await getLocalAddress(employeeId);
     const target = normalizeEmail(email);
-    if (addr?.personalEmail && normalizeEmail(addr.personalEmail) === target) {
-      return 'personal';
+    if (!target) {
+      throw httpError('You can only verify your own personal or institutional email', 403);
     }
-    if (addr?.instituteEmail && normalizeEmail(addr.instituteEmail) === target) {
-      return 'institute';
+
+    if (kind === 'personal' || kind === 'institute') {
+      const slot = kind === 'personal' ? addr?.personalEmail : addr?.instituteEmail;
+      if (!slot || normalizeEmail(slot) !== target) {
+        throw httpError('You can only verify your own personal or institutional email', 403);
+      }
+      return kind;
     }
+
+    const personalMatch = !!addr?.personalEmail && normalizeEmail(addr.personalEmail) === target;
+    const instituteMatch = !!addr?.instituteEmail && normalizeEmail(addr.instituteEmail) === target;
+    if (personalMatch && !addr?.personalEmailVerifiedAt) return 'personal';
+    if (instituteMatch && !addr?.instituteEmailVerifiedAt) return 'institute';
+    if (personalMatch) return 'personal';
+    if (instituteMatch) return 'institute';
     throw httpError('You can only verify your own personal or institutional email', 403);
+  },
+
+  async assertCanVerifyKind(employeeId: number, kind: PendingEmailKind) {
+    const addr = await getLocalAddress(employeeId);
+    const personal = normalizeEmail(addr?.personalEmail);
+    const institute = normalizeEmail(addr?.instituteEmail);
+    if (personal && institute && personal === institute) {
+      const otherVerified =
+        kind === 'personal' ? !!addr?.instituteEmailVerifiedAt : !!addr?.personalEmailVerifiedAt;
+      if (otherVerified) {
+        throw httpError(
+          'This email is already verified. Change this address to a different email, then verify it.',
+          400,
+        );
+      }
+    }
+  },
+
+  async updateOwnEmail(
+    employeeId: number | null,
+    kind: PendingEmailKind,
+    email: string | null,
+  ) {
+    if (employeeId == null) {
+      throw httpError('Position accounts do not have employee emails to update', 400);
+    }
+    const addr = await getLocalAddress(employeeId);
+    const nextEmail = normalizeEmail(email);
+    const nextPersonal = kind === 'personal' ? nextEmail : normalizeEmail(addr?.personalEmail);
+    const nextInstitute = kind === 'institute' ? nextEmail : normalizeEmail(addr?.instituteEmail);
+    assertLocalProfileEmails(nextPersonal, nextInstitute);
+
+    const current = kind === 'personal' ? normalizeEmail(addr?.personalEmail) : normalizeEmail(addr?.instituteEmail);
+    if (current === nextEmail) {
+      return this.getEmailVerificationStatus('', employeeId);
+    }
+
+    const data =
+      kind === 'personal'
+        ? { personalEmail: nextEmail, personalEmailVerifiedAt: null }
+        : { instituteEmail: nextEmail, instituteEmailVerifiedAt: null };
+
+    if (!addr) {
+      await prisma.employeeAddress.create({
+        data: {
+          employeeId,
+          addressType: 'LOCAL',
+          personalEmail: nextPersonal,
+          instituteEmail: nextInstitute,
+        },
+      });
+    } else {
+      await prisma.employeeAddress.update({
+        where: { employeeId_addressType: { employeeId, addressType: 'LOCAL' } },
+        data,
+      });
+    }
+
+    return this.getEmailVerificationStatus('', employeeId);
   },
 
   async sendOtp(email: string, userId: string): Promise<{ cooldownSeconds: number }> {
@@ -148,8 +227,12 @@ export const otpService = {
     otp: string,
     userId: string,
     employeeId: number | null,
+    kindHint?: PendingEmailKind,
   ): Promise<{ verified: true; kind: PendingEmailKind; needsEmailVerification: boolean }> {
-    const kind = await this.assertOwnsEmail(employeeId, email);
+    const kind = await this.assertOwnsEmail(employeeId, email, kindHint);
+    if (employeeId != null) {
+      await this.assertCanVerifyKind(employeeId, kind);
+    }
     const redis = getRedisClient();
     const key = getOtpKey(email);
     const storedData = await redis.get(key);

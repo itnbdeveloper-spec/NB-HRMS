@@ -2,6 +2,7 @@ import type { Request } from 'express';
 import type { AddressType } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { diffAndAudit } from './audit.helpers';
+import { assertDistinctProfileEmails } from './emailPair.util';
 
 type AddressInput = {
   addressType: AddressType;
@@ -45,6 +46,7 @@ function assertLocalHasEmail(
   if (!normEmail(personal) && !normEmail(institute)) {
     throw new Error('Provide a personal email or an institutional email');
   }
+  assertDistinctProfileEmails(personal, institute);
 }
 
 export const addressService = {

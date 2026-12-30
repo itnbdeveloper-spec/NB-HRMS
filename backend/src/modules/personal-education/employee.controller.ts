@@ -261,6 +261,13 @@ export const employeeController = {
           path: ['personalEmail'],
         });
       }
+      if (personal && institute && personal.toLowerCase() === institute.toLowerCase()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Personal email and official email must be different',
+          path: ['institutionalEmail'],
+        });
+      }
     });
 
     const body = FullCreateSchema.safeParse(req.body);

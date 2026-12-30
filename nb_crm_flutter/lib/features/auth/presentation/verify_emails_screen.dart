@@ -102,7 +102,9 @@ class _VerifyEmailsScreenState extends State<VerifyEmailsScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'We sent a 6-digit code to each email on your profile. '
+                        'Verify each email with the 6-digit code. '
+                        'Personal and official emails must be different. '
+                        'You can change an address here, then verify the new one. '
                         'You have 3 attempts per code. Wait 2 minutes before requesting a new one.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -119,6 +121,7 @@ class _VerifyEmailsScreenState extends State<VerifyEmailsScreen> {
                       for (final email in _emails) ...[
                         _EmailVerifyCard(
                           email: email,
+                          emails: _emails,
                           repo: context.read<AuthRepository>(),
                           onVerified: _onEmailVerified,
                         ),
@@ -145,11 +148,13 @@ class _VerifyEmailsScreenState extends State<VerifyEmailsScreen> {
 class _EmailVerifyCard extends StatefulWidget {
   const _EmailVerifyCard({
     required this.email,
+    required this.emails,
     required this.repo,
     required this.onVerified,
   });
 
   final PendingEmail email;
+  final List<PendingEmail> emails;
   final AuthRepository repo;
   final Future<void> Function() onVerified;
 
@@ -163,8 +168,25 @@ class _EmailVerifyCardState extends State<_EmailVerifyCard> {
   Timer? _timer;
   bool _sending = false;
   bool _verifying = false;
+  bool _savingEmail = false;
   String? _message;
   bool _messageIsError = false;
+
+  PendingEmail? get _otherEmail {
+    for (final item in widget.emails) {
+      if (item.kind != widget.email.kind) return item;
+    }
+    return null;
+  }
+
+  bool get _sameAsOther {
+    final other = _otherEmail;
+    if (other == null) return false;
+    return other.email.trim().toLowerCase() == widget.email.email.trim().toLowerCase();
+  }
+
+  bool get _blockedAsDuplicate =>
+      _sameAsOther && (_otherEmail?.verified ?? false) && !widget.email.verified;
 
   @override
   void initState() {
@@ -209,7 +231,10 @@ class _EmailVerifyCardState extends State<_EmailVerifyCard> {
       _message = null;
     });
     try {
-      final seconds = await widget.repo.sendEmailOtp(widget.email.email);
+      final seconds = await widget.repo.sendEmailOtp(
+        widget.email.email,
+        kind: widget.email.kind,
+      );
       if (!mounted) return;
       setState(() {
         _sending = false;
@@ -261,6 +286,7 @@ class _EmailVerifyCardState extends State<_EmailVerifyCard> {
       final result = await widget.repo.verifyEmailOtp(
         email: widget.email.email,
         otp: otp,
+        kind: widget.email.kind,
       );
       if (!mounted) return;
       setState(() {
@@ -284,6 +310,100 @@ class _EmailVerifyCardState extends State<_EmailVerifyCard> {
       setState(() {
         _verifying = false;
         _message = 'Verification failed. Try again.';
+        _messageIsError = true;
+      });
+    }
+  }
+
+  Future<void> _changeEmail() async {
+    final ctrl = TextEditingController(text: widget.email.email);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Change ${widget.email.label.toLowerCase()}'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.emailAddress,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: widget.email.label,
+            hintText: widget.email.kind == 'personal'
+                ? 'yourname@gmail.com'
+                : 'name@company.com',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          if (_otherEmail != null)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, ''),
+              child: const Text('Remove'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (next == null) return;
+
+    final trimmed = next.trim();
+    if (trimmed.isNotEmpty) {
+      final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+      if (!emailRegex.hasMatch(trimmed)) {
+        setState(() {
+          _message = 'Enter a valid email address';
+          _messageIsError = true;
+        });
+        return;
+      }
+      if (widget.email.kind == 'personal' &&
+          !trimmed.toLowerCase().endsWith('@gmail.com')) {
+        setState(() {
+          _message = 'Personal email must be a Gmail address';
+          _messageIsError = true;
+        });
+        return;
+      }
+      final other = _otherEmail?.email.trim().toLowerCase();
+      if (other != null && other == trimmed.toLowerCase()) {
+        setState(() {
+          _message = 'Personal email and official email must be different';
+          _messageIsError = true;
+        });
+        return;
+      }
+    }
+
+    setState(() {
+      _savingEmail = true;
+      _message = null;
+    });
+    try {
+      await widget.repo.updateOwnEmail(
+        kind: widget.email.kind,
+        email: trimmed.isEmpty ? null : trimmed,
+      );
+      if (!mounted) return;
+      setState(() => _savingEmail = false);
+      await widget.onVerified();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _savingEmail = false;
+        _message = e.message;
+        _messageIsError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _savingEmail = false;
+        _message = 'Failed to update email.';
         _messageIsError = true;
       });
     }
@@ -348,7 +468,25 @@ class _EmailVerifyCardState extends State<_EmailVerifyCard> {
                 ),
             ],
           ),
-          if (!verified) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _savingEmail ? null : _changeEmail,
+              style: TextButton.styleFrom(foregroundColor: authGold),
+              child: Text(_savingEmail ? 'Saving...' : 'Change email'),
+            ),
+          ),
+          if (_blockedAsDuplicate) ...[
+            Text(
+              'This email is already verified. Change it to a different address, then verify.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: Colors.white.withValues(alpha: 0.78),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (!verified && !_blockedAsDuplicate) ...[
             const SizedBox(height: 14),
             TextFormField(
               controller: _otpController,
@@ -406,17 +544,17 @@ class _EmailVerifyCardState extends State<_EmailVerifyCard> {
                 ),
               ],
             ),
-            if (_message != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _message!,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: _messageIsError ? const Color(0xFFFCA5A5) : const Color(0xFF6EE7B7),
-                  fontWeight: FontWeight.w600,
-                ),
+          ],
+          if (_message != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _message!,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: _messageIsError ? const Color(0xFFFCA5A5) : const Color(0xFF6EE7B7),
+                fontWeight: FontWeight.w600,
               ),
-            ],
+            ),
           ],
         ],
       ),

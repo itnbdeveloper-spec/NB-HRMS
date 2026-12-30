@@ -683,7 +683,8 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             'Virtual building',
             section: 'CRM',
           ),
-        if (Permissions.canReadCrmPostSales(auth.permissions, auth.user?.role, crmScope))
+        if (crmScope != 'NB_FINSERVE' &&
+            Permissions.canReadCrmPostSales(auth.permissions, auth.user?.role, crmScope))
           const _Destination(
             '/crm/post-sales',
             Icons.support_agent_outlined,

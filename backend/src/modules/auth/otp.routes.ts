@@ -4,13 +4,22 @@ import { fail, ok } from '../../utils/response';
 import { requireAuth } from '../../middleware/auth';
 import { otpService } from './otp.service';
 
+const emailKindSchema = z.enum(['personal', 'institute']);
+
 const sendOtpSchema = z.object({
   email: z.string().email('Invalid email format'),
+  kind: emailKindSchema.optional(),
 });
 
 const verifyOtpSchema = z.object({
   email: z.string().email('Invalid email format'),
   otp: z.string().length(6, 'OTP must be 6 digits'),
+  kind: emailKindSchema.optional(),
+});
+
+const updateEmailSchema = z.object({
+  kind: emailKindSchema,
+  email: z.union([z.string().email('Invalid email format'), z.literal(''), z.null()]),
 });
 
 export const otpRouter = Router();
@@ -45,14 +54,17 @@ otpRouter.post('/send', requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json(fail(body.error.message));
     }
 
-    const { email } = body.data;
+    const { email, kind } = body.data;
     const { id: userId, roleName, employeeId } = req.user!;
     const privilegedRoles = ['ADMIN', 'HR'];
     const isPrivileged = privilegedRoles.includes(roleName ?? '');
 
     // Employees may only send OTP to their own profile emails.
     if (!isPrivileged) {
-      await otpService.assertOwnsEmail(employeeId ?? null, email);
+      const ownedKind = await otpService.assertOwnsEmail(employeeId ?? null, email, kind);
+      if (employeeId != null) {
+        await otpService.assertCanVerifyKind(employeeId, ownedKind);
+      }
     }
 
     const result = await otpService.sendOtp(email, userId);
@@ -75,7 +87,7 @@ otpRouter.post('/verify', requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json(fail(body.error.message));
     }
 
-    const { email, otp } = body.data;
+    const { email, otp, kind } = body.data;
     const { id: userId, employeeId, roleName } = req.user!;
     const privilegedRoles = ['ADMIN', 'HR'];
     const isPrivileged = privilegedRoles.includes(roleName ?? '');
@@ -83,7 +95,7 @@ otpRouter.post('/verify', requireAuth, async (req: Request, res: Response) => {
     let ownsEmail = false;
     if (employeeId != null) {
       try {
-        await otpService.assertOwnsEmail(employeeId, email);
+        await otpService.assertOwnsEmail(employeeId, email, kind);
         ownsEmail = true;
       } catch {
         ownsEmail = false;
@@ -95,7 +107,7 @@ otpRouter.post('/verify', requireAuth, async (req: Request, res: Response) => {
     }
 
     if (ownsEmail) {
-      const result = await otpService.verifyOtp(email, otp, userId, employeeId ?? null);
+      const result = await otpService.verifyOtp(email, otp, userId, employeeId ?? null, kind);
       return res.json(
         ok({
           message: 'Email verified successfully',
@@ -112,5 +124,36 @@ otpRouter.post('/verify', requireAuth, async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('OTP verify error:', err);
     return res.status(err.status || 500).json(fail(err.message || 'Verification failed'));
+  }
+});
+
+/** Change a personal or official email while verification is still required. */
+otpRouter.patch('/email', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const body = updateEmailSchema.safeParse(req.body);
+    if (!body.success) {
+      return res.status(400).json(fail(body.error.issues[0]?.message ?? 'Validation error'));
+    }
+    const employeeId = req.user?.employeeId ?? null;
+    const nextEmail = typeof body.data.email === 'string' ? body.data.email.trim() : null;
+    const status = await otpService.updateOwnEmail(
+      employeeId,
+      body.data.kind,
+      nextEmail ? nextEmail : null,
+    );
+    const emails = await Promise.all(
+      status.emails.map(async (e) => ({
+        ...e,
+        cooldownSeconds: e.verified ? 0 : await otpService.getCooldownRemaining(e.email),
+      })),
+    );
+    return res.json(
+      ok({
+        needsEmailVerification: status.needsEmailVerification,
+        emails,
+      }),
+    );
+  } catch (err: any) {
+    return res.status(err.status || 400).json(fail(err.message || 'Failed to update email'));
   }
 });

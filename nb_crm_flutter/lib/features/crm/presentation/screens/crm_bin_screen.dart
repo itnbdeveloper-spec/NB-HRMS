@@ -33,19 +33,39 @@ class _CrmBinView extends StatefulWidget {
 
 class _CrmBinViewState extends State<_CrmBinView>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+  late TabController _tabController;
   final Set<String> _selectedIds = {};
+
+  bool get _isCapitalCrm =>
+      CrmRepository.crmScopeNotifier.value == 'NB_FINSERVE';
+
+  int get _tabCount => _isCapitalCrm ? 1 : 2;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: _tabCount, vsync: this);
     _tabController.addListener(_onTabChanged);
+    CrmRepository.crmScopeNotifier.addListener(_onScopeChanged);
+  }
+
+  void _onScopeChanged() {
+    if (!mounted) return;
+    final nextCount = _tabCount;
+    if (_tabController.length != nextCount) {
+      _tabController.removeListener(_onTabChanged);
+      _tabController.dispose();
+      _tabController = TabController(length: nextCount, vsync: this);
+      _tabController.addListener(_onTabChanged);
+    }
+    setState(() => _selectedIds.clear());
+    context.read<CrmBinBloc>().add(const CrmBinModuleChanged('PRE_SALES'));
   }
 
   void _onTabChanged() {
     if (!_tabController.indexIsChanging) {
-      final module = _tabController.index == 0 ? 'PRE_SALES' : 'POST_SALES';
+      final module =
+          !_isCapitalCrm && _tabController.index == 1 ? 'POST_SALES' : 'PRE_SALES';
       setState(() => _selectedIds.clear());
       context.read<CrmBinBloc>().add(CrmBinModuleChanged(module));
     }
@@ -53,6 +73,7 @@ class _CrmBinViewState extends State<_CrmBinView>
 
   @override
   void dispose() {
+    CrmRepository.crmScopeNotifier.removeListener(_onScopeChanged);
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
@@ -137,19 +158,21 @@ class _CrmBinViewState extends State<_CrmBinView>
             backgroundColor: isDark ? const Color(0xFF1A1816) : Colors.white,
             elevation: 0,
             scrolledUnderElevation: 0,
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(48),
-              child: TourTarget(
-                id: TourIds.step('crm.bin', 2),
-                child: TabBar(
-                  controller: _tabController,
-                  tabs: const [
-                    Tab(text: 'Pre-sales Leads'),
-                    Tab(text: 'Post-sales Archive'),
-                  ],
-                ),
-              ),
-            ),
+            bottom: _isCapitalCrm
+                ? null
+                : PreferredSize(
+                    preferredSize: const Size.fromHeight(48),
+                    child: TourTarget(
+                      id: TourIds.step('crm.bin', 2),
+                      child: TabBar(
+                        controller: _tabController,
+                        tabs: const [
+                          Tab(text: 'Pre-sales Leads'),
+                          Tab(text: 'Post-sales Archive'),
+                        ],
+                      ),
+                    ),
+                  ),
             actions: [
               CrmScopeSelectorWidget(
                 onScopeChanged: () {
@@ -218,7 +241,8 @@ class _CrmBinViewState extends State<_CrmBinView>
                   physics: const NeverScrollableScrollPhysics(),
                   children: [
                     _buildPreSalesBinTab(context, state, isDark, cardBg, borderColor, textMuted),
-                    _buildPostSalesBinTab(isDark, cardBg, borderColor, textMuted),
+                    if (!_isCapitalCrm)
+                      _buildPostSalesBinTab(isDark, cardBg, borderColor, textMuted),
                   ],
                 ),
               ),

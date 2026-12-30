@@ -1,4 +1,5 @@
 import { prisma } from '../../config/prisma';
+import { assertLocalProfileEmails } from './emailPair.util';
 import type { EmployeeStatus } from '@prisma/client';
 import { resolveInstituteRef } from '../institute/institute.util';
 import { loadPositionMapByRoleId, resolveRoleIdForPosition, resolveRoleIdDirect } from '../designation/position.util';
@@ -229,6 +230,7 @@ export const employeeService = {
     allowBrowser?: boolean;
     allowBrowserAfterPunchIn?: boolean;
   }, creatorId: string) {
+    assertLocalProfileEmails(input.personalEmail, input.institutionalEmail);
     const instituteRef = await resolveInstituteRef({
       instituteId: input.instituteId,
       subOrganization: input.subOrganization,

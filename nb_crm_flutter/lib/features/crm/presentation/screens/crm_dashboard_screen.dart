@@ -78,8 +78,9 @@ class _CrmDashboardView extends StatelessWidget {
     final textMuted = isDark ? Colors.white.withValues(alpha: 0.6) : const Color(0xFF64748B);
 
     final auth = context.watch<AuthBloc>().state;
-    final canReadPreSales = Permissions.canReadCrmPreSales(auth.permissions, auth.user?.role);
-    final canReadPostSales = Permissions.canReadCrmPostSales(auth.permissions, auth.user?.role);
+    final crmScope = context.watch<CrmRepository>().scope;
+    final canReadPreSales = Permissions.canReadCrmPreSales(auth.permissions, auth.user?.role, crmScope);
+    final canReadPostSales = Permissions.canReadCrmPostSales(auth.permissions, auth.user?.role, crmScope);
     final canAccessSettings = Permissions.hasPermission(auth.permissions, 'CRM_SETTINGS', 'WRITE') ||
         Permissions.isAdmin(auth.user?.role);
     final canAccessBin = Permissions.hasPermission(auth.permissions, 'CRM_SETTINGS', 'READ') ||

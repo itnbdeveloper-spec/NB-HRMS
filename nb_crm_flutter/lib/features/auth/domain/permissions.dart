@@ -779,15 +779,13 @@ class Permissions {
   }
 
   static bool canReadCrmPostSales(PermissionMap? perms, [String? role, String? scope]) {
+    // Post Sales belongs to NB Developer CRM only.
+    if (scope == 'NB_FINSERVE') return false;
     if (isAdmin(role)) return true;
-    if (scope == 'NB_FINSERVE') {
-      return hasPermission(perms, 'FIN_CRM_POST_SALES', 'READ');
-    }
     if (scope == 'NB_DEVELOPER') {
       return hasPermission(perms, 'CRM_POST_SALES', 'READ');
     }
-    return hasPermission(perms, 'CRM_POST_SALES', 'READ') ||
-        hasPermission(perms, 'FIN_CRM_POST_SALES', 'READ');
+    return hasPermission(perms, 'CRM_POST_SALES', 'READ');
   }
 
   static bool canWriteCrmPreSales(PermissionMap? perms, [String? role, String? scope]) {
@@ -821,15 +819,12 @@ class Permissions {
   }
 
   static bool canWriteCrmPostSales(PermissionMap? perms, [String? role, String? scope]) {
+    if (scope == 'NB_FINSERVE') return false;
     if (isAdmin(role)) return true;
-    if (scope == 'NB_FINSERVE') {
-      return hasPermission(perms, 'FIN_CRM_POST_SALES', 'WRITE');
-    }
     if (scope == 'NB_DEVELOPER') {
       return hasPermission(perms, 'CRM_POST_SALES', 'WRITE');
     }
-    return hasPermission(perms, 'CRM_POST_SALES', 'WRITE') ||
-        hasPermission(perms, 'FIN_CRM_POST_SALES', 'WRITE');
+    return hasPermission(perms, 'CRM_POST_SALES', 'WRITE');
   }
 
   static const deskFeatureKeys = [

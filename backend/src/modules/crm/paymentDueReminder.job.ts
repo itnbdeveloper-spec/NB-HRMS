@@ -66,6 +66,7 @@ export async function runPaymentDueReminders() {
       where: {
         isDeleted: false,
         status: 'BOOKING_CONFIRMED',
+        scope: 'NB_DEVELOPER',
       },
       include: {
         assignedTo: { include: { user: { select: { id: true } }, generalInfo: { select: { fullName: true } } } },

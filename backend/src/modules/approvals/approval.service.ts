@@ -1,4 +1,5 @@
 import { prisma } from '../../config/prisma';
+import { assertDistinctProfileEmails } from '../personal-education/emailPair.util';
 
 type RequestStatusType = 'PENDING' | 'APPROVED' | 'REJECTED';
 
@@ -118,6 +119,13 @@ async function applyAddress(employeeId: number, addressType: 'LOCAL' | 'PERMANEN
     filtered.instituteEmail !== undefined
       ? ((filtered.instituteEmail as string | null) ?? null)
       : existing?.instituteEmail ?? null;
+
+  if (addressType === 'LOCAL') {
+    if (!nextPersonal && !nextInstitute) {
+      throw new Error('Provide a personal email or an institutional email');
+    }
+    assertDistinctProfileEmails(nextPersonal, nextInstitute);
+  }
 
   const personalChanged =
     addressType === 'LOCAL' &&

@@ -69,15 +69,19 @@ export const addressController = {
       return res.status(err.status ?? 403).json(fail(err.message));
     }
 
-    const result = await addressService.upsert(employeeId, body.data, req);
-    return res.status(result.created ? 201 : 200).json(
-      ok({
-        ...result.address,
-        personalEmailChanged: result.personalEmailChanged,
-        instituteEmailChanged: result.instituteEmailChanged,
-        requiresEmailReverification: result.requiresEmailReverification,
-      }),
-    );
+    try {
+      const result = await addressService.upsert(employeeId, body.data, req);
+      return res.status(result.created ? 201 : 200).json(
+        ok({
+          ...result.address,
+          personalEmailChanged: result.personalEmailChanged,
+          instituteEmailChanged: result.instituteEmailChanged,
+          requiresEmailReverification: result.requiresEmailReverification,
+        }),
+      );
+    } catch (err: any) {
+      return res.status(err.status ?? 400).json(fail(err.message || 'Failed to save address'));
+    }
   },
 
   async updateByType(req: Request, res: Response) {
@@ -107,15 +111,19 @@ export const addressController = {
     const body = addressSchema.safeParse(req.body);
     if (!body.success) return res.status(400).json(fail(body.error.message));
 
-    const updated = await addressService.updateByType(employeeId, addressType, body.data, req);
-    if (!updated) return res.status(404).json(fail('Address not found'));
-    return res.json(
-      ok({
-        ...updated.address,
-        personalEmailChanged: updated.personalEmailChanged,
-        instituteEmailChanged: updated.instituteEmailChanged,
-        requiresEmailReverification: updated.requiresEmailReverification,
-      }),
-    );
+    try {
+      const updated = await addressService.updateByType(employeeId, addressType, body.data, req);
+      if (!updated) return res.status(404).json(fail('Address not found'));
+      return res.json(
+        ok({
+          ...updated.address,
+          personalEmailChanged: updated.personalEmailChanged,
+          instituteEmailChanged: updated.instituteEmailChanged,
+          requiresEmailReverification: updated.requiresEmailReverification,
+        }),
+      );
+    } catch (err: any) {
+      return res.status(err.status ?? 400).json(fail(err.message || 'Failed to update address'));
+    }
   },
 };

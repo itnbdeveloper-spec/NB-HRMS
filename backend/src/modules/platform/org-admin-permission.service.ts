@@ -196,6 +196,7 @@ export const orgAdminPermissionService = {
     const permMap = new Map(existing.map((p) => [p.moduleKey, p]));
 
     return modules
+      .filter((mod) => mod.key !== 'FIN_CRM_POST_SALES')
       .map((mod) => {
         const category = inferCategory(mod.key, mod.category);
         const p = permMap.get(mod.key);
