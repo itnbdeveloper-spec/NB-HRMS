@@ -4179,8 +4179,9 @@ export const crmService = {
       where: { leadId: { in: matchIds }, status: 'PENDING' },
       data: { status: 'CANCELLED' },
     });
-    const upd = await prisma.crmLead.deleteMany({
+    const upd = await prisma.crmLead.updateMany({
       where: { id: { in: matchIds } },
+      data: { isDeleted: true, deletedAt: new Date() },
     });
     return {
       reverted: upd.count,
@@ -5075,9 +5076,12 @@ export const crmService = {
       by: String(actor),
     });
 
-    await prisma.dealCommission.deleteMany({ where: { leadId } }).catch(() => null);
-    await prisma.crmLead.delete({ where: { id: leadId } });
-    return { ...existing, isDeleted: true, deletedAt: new Date(), customFields };
+    // Keep the row: the UI promises a restore. Real deletion only happens from the Bin
+    // (permanentlyDeleteFromBin / purgeExpiredBinLeads).
+    return prisma.crmLead.update({
+      where: { id: leadId },
+      data: { isDeleted: true, deletedAt: new Date(), customFields },
+    });
   },
 
   /** Permanently delete binned leads past retention when auto-delete is enabled (default off). */
@@ -5156,6 +5160,7 @@ export const crmService = {
       throw new Error('Booking Confirmed leads cannot be permanently deleted.');
     }
     // Follow-ups cascade; call logs set null via schema
+    await prisma.dealCommission.deleteMany({ where: { leadId } }).catch(() => null);
     await prisma.crmLead.delete({ where: { id: leadId } });
     return { deleted: true, leadId };
   },

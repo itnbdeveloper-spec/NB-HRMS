@@ -281,6 +281,33 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
           echo "SSH key file ready (known_hosts lines=$(wc -l < ~/.ssh/known_hosts))"
 
+      # ONE-TIME (30 Dec 2026): keep the current DB dumps so leads deleted by the old
+      # "Move to Bin" can be recovered; hostinger-apply.sh prunes to the last 10.
+      # Safe to delete this step after one successful deploy. Skips if already copied.
+      - name: One-time copy of DB backups (remove after this deploy)
+        env:
+          HOST: ${{ secrets.HOSTINGER_HOST }}
+          USER: ${{ secrets.HOSTINGER_USER }}
+          PORT: ${{ secrets.HOSTINGER_PORT }}
+        run: |
+          # shellcheck disable=SC2086
+          ssh -n -i ~/.ssh/deploy_key -p "${PORT:-22}" $SSH_OPTS "${USER}@${HOST}" '
+            set -e
+            cd /opt/nb-crm
+            if [ -d backups-keep ]; then
+              echo "backups-keep already exists, not copying again"
+            elif [ -d backups ]; then
+              rm -rf backups-keep.tmp
+              cp -a backups backups-keep.tmp || { rm -rf backups-keep.tmp; echo "Copy failed"; exit 1; }
+              mv backups-keep.tmp backups-keep
+              echo "Backups copied to /opt/nb-crm/backups-keep"
+            else
+              echo "No /opt/nb-crm/backups folder found, nothing to copy"
+              exit 0
+            fi
+            ls -lh backups-keep
+          '
+
       - name: Backup previous release on VPS (before overwrite)
         env:
           HOST: ${{ secrets.HOSTINGER_HOST }}
