@@ -238,11 +238,11 @@ class _SupportTicketChatWidgetState
     final myUserId = auth.user?.id;
     final myEmployeeId = auth.user?.employeeId;
     final isOwner = myEmployeeId != null && myEmployeeId == widget.ticket.employeeId;
-    final userRole = auth.user?.role.toUpperCase();
-    final isAdmin = userRole == 'ADMIN' ||
-        userRole == 'SUPERADMIN' ||
-        userRole == 'SYSTEMADMIN' ||
-        userRole == 'SYSTEM_ADMIN' ||
+    final isAdmin = Permissions.canViewAllSupportTickets(
+          auth.user?.role,
+          companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+          username: auth.user?.username,
+        ) ||
         Permissions.canAdminSupport(auth.permissions, auth.user?.role);
     final isAssigned = myEmployeeId != null &&
         (widget.ticket.assignedHandlerId == myEmployeeId ||

@@ -721,6 +721,18 @@ class Permissions {
     return r == 'ADMIN';
   }
 
+  /// Company admins and IT admins can open the full support ticket list.
+  static bool canViewAllSupportTickets(
+    String? role, {
+    bool companyAdminGranted = false,
+    String? username,
+  }) {
+    if (canManageSupportHandlers(role, companyAdminGranted: companyAdminGranted)) {
+      return true;
+    }
+    return isItAdmin(role, username);
+  }
+
   static bool canReadOrgTree(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
     return hasPermission(perms, 'ORG_TREE', 'READ');

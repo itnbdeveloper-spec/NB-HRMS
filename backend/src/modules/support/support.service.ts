@@ -1006,23 +1006,26 @@ export const supportService = {
     employeeId: number | null;
     rolePrivileged: boolean;
     canManageHandlers: boolean;
+    canViewAllTickets?: boolean;
   }) {
     const assignedIds = await assignedEmployeeIds();
     const handlersConfigured = assignedIds.length > 0;
     const isAssigned =
       opts.employeeId != null && assignedIds.includes(opts.employeeId);
+    const canViewAllTickets = opts.canViewAllTickets === true || opts.canManageHandlers;
 
     let isIt = false;
     if (handlersConfigured) {
-      // Only assigned employees + Admins who can manage the list.
-      isIt = isAssigned || opts.canManageHandlers;
+      // Assigned handlers see their queue. Admins see every ticket.
+      isIt = isAssigned || canViewAllTickets;
     } else {
-      isIt = opts.rolePrivileged || isAssigned;
+      isIt = opts.rolePrivileged || isAssigned || canViewAllTickets;
     }
 
     return {
       isIt,
       canManageHandlers: opts.canManageHandlers,
+      canViewAllTickets,
       handlersConfigured,
       isAssignedHandler: isAssigned,
     };

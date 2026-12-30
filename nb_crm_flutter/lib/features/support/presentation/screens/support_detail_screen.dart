@@ -103,11 +103,11 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
         data: (ticket) {
           final isOwner =
               myEmployeeId != null && myEmployeeId == ticket.employeeId;
-          final userRole = auth.user?.role.toUpperCase();
-          final isAdmin = userRole == 'ADMIN' ||
-              userRole == 'SUPERADMIN' ||
-              userRole == 'SYSTEMADMIN' ||
-              userRole == 'SYSTEM_ADMIN' ||
+          final isAdmin = Permissions.canViewAllSupportTickets(
+                auth.user?.role,
+                companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+                username: auth.user?.username,
+              ) ||
               Permissions.canAdminSupport(auth.permissions, auth.user?.role);
           final isAssignedHandler = myEmployeeId != null &&
               (ticket.assignedHandlerId == myEmployeeId ||
@@ -116,9 +116,10 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
           final canManageThisTicket = isAdmin || isAssignedHandler;
           final canDeleteTicket = isOwner ||
               isAssignedHandler ||
-              Permissions.canManageSupportHandlers(
+              Permissions.canViewAllSupportTickets(
                 auth.user?.role,
                 companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+                username: auth.user?.username,
               );
 
           return TabBarView(

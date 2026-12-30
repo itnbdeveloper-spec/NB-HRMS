@@ -5,6 +5,7 @@ import { requireAuth } from '../../middleware/auth';
 import { requirePermission, type PermissionAction } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { supportService } from './support.service';
+import { isAdminRole, isItAdminRole } from '../auth/permissions-map';
 
 export const supportRouter = Router();
 
@@ -19,13 +20,15 @@ function normalizeRole(raw: unknown): string {
 /** Admin / System Admin can configure who receives Support tickets. */
 export function canManageSupportHandlers(req: Request): boolean {
   if ((req.user as any)?.companyAdminGranted === true) return true;
-  const role = normalizeRole((req.user as any)?.roleName ?? (req.user as any)?.role);
-  return [
-    'ADMIN',
-    'SYSTEMADMIN',
-    'SYSTEMADMINISTRATOR',
-    'SUPERADMIN',
-  ].includes(role);
+  const role = (req.user as any)?.roleName ?? (req.user as any)?.role;
+  return isAdminRole(role);
+}
+
+/** Company admins and IT admins can see every support ticket. */
+export function canViewAllSupportTickets(req: Request): boolean {
+  if (canManageSupportHandlers(req)) return true;
+  const role = (req.user as any)?.roleName ?? (req.user as any)?.role;
+  return isItAdminRole(role);
 }
 
 /** Role-based IT (used when no assignees configured, and as admin override). */
@@ -58,13 +61,14 @@ export async function isSupportIt(req: Request): Promise<boolean> {
         : null,
     rolePrivileged: isRolePrivilegedSupportIt(req),
     canManageHandlers: canManageSupportHandlers(req),
+    canViewAllTickets: canViewAllSupportTickets(req),
   });
   return caps.isIt;
 }
 
 /** Asserts that caller is either Admin OR the specific IT handler assigned to this ticket. */
 async function assertCanManageTicket(req: Request, ticketId: string) {
-  const isAdmin = canManageSupportHandlers(req);
+  const isAdmin = canViewAllSupportTickets(req);
   if (isAdmin) return;
   const isIt = await isSupportIt(req);
   if (!isIt) throw new Error('Only IT Support or Admin can manage tickets');
@@ -204,6 +208,7 @@ supportRouter.get('/capabilities', async (req: Request, res: Response) => {
       employeeId,
       rolePrivileged: isRolePrivilegedSupportIt(req),
       canManageHandlers: canManageSupportHandlers(req),
+      canViewAllTickets: canViewAllSupportTickets(req),
     });
     return res.json(ok(data));
   } catch (e: any) {
@@ -214,7 +219,7 @@ supportRouter.get('/capabilities', async (req: Request, res: Response) => {
 supportRouter.get('/handlers', async (req: Request, res: Response) => {
   try {
     // Anyone who can act as IT (or manage) may see who is assigned.
-    if (!(await isSupportIt(req)) && !canManageSupportHandlers(req)) {
+    if (!(await isSupportIt(req)) && !canViewAllSupportTickets(req)) {
       return res.status(403).json(fail('Not allowed to view Support handlers'));
     }
     const data = await supportService.listHandlers();
@@ -286,7 +291,7 @@ supportRouter.get('/queue', async (req: Request, res: Response) => {
     }
     const includeClosed =
       req.query.includeClosed === 'true' || req.query.includeClosed === '1';
-    const isAdmin = canManageSupportHandlers(req);
+    const isAdmin = canViewAllSupportTickets(req);
     const employeeId =
       req.user?.employeeId != null && Number.isFinite(Number(req.user.employeeId))
         ? Number(req.user.employeeId)
@@ -331,7 +336,7 @@ supportRouter.get('/:id', async (req: Request, res: Response) => {
       userId: String(req.user!.id),
       employeeId: employeeId && Number.isFinite(employeeId) ? employeeId : null,
       isIt: await isSupportIt(req),
-      isAdmin: canManageSupportHandlers(req),
+      isAdmin: canViewAllSupportTickets(req),
     });
     return res.json(ok(ticket));
   } catch (e: any) {
@@ -456,7 +461,7 @@ supportRouter.post('/:id/messages', async (req: Request, res: Response) => {
     const isAssigned =
       employeeId != null &&
       (ticket.assignedHandlerId === employeeId || ticket.transferTargetHandlerId === employeeId);
-    const isAdmin = canManageSupportHandlers(req);
+    const isAdmin = canViewAllSupportTickets(req);
 
     if (!isOwner && !isAssigned && !isAdmin) {
       return res.status(403).json(fail('You are not authorized to message on this ticket'));

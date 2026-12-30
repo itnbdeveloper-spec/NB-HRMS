@@ -323,12 +323,14 @@ class SupportCapabilities {
   const SupportCapabilities({
     required this.isIt,
     required this.canManageHandlers,
+    required this.canViewAllTickets,
     required this.handlersConfigured,
     required this.isAssignedHandler,
   });
 
   final bool isIt;
   final bool canManageHandlers;
+  final bool canViewAllTickets;
   final bool handlersConfigured;
   final bool isAssignedHandler;
 
@@ -336,6 +338,7 @@ class SupportCapabilities {
     return SupportCapabilities(
       isIt: json['isIt'] == true,
       canManageHandlers: json['canManageHandlers'] == true,
+      canViewAllTickets: json['canViewAllTickets'] == true,
       handlersConfigured: json['handlersConfigured'] == true,
       isAssignedHandler: json['isAssignedHandler'] == true,
     );
@@ -344,6 +347,7 @@ class SupportCapabilities {
   static const empty = SupportCapabilities(
     isIt: false,
     canManageHandlers: false,
+    canViewAllTickets: false,
     handlersConfigured: false,
     isAssignedHandler: false,
   );

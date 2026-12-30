@@ -22,7 +22,7 @@ class SupportHubScreen extends ConsumerStatefulWidget {
 class _SupportHubScreenState extends ConsumerState<SupportHubScreen> {
   // For IT members: Tab 0 = "Tickets raised by others" (Assigned Queue), Tab 1 = "My tickets"
   int _tab = 0;
-  bool _includeClosed = false;
+  bool? _includeClosedOverride;
   String _searchQuery = '';
   SupportTicketStatus? _selectedStatusFilter;
   Timer? _pollTimer;
@@ -55,10 +55,20 @@ class _SupportHubScreenState extends ConsumerState<SupportHubScreen> {
       auth.user?.role,
       companyAdminGranted: auth.user?.companyAdminGranted ?? false,
     );
-    final isIt = capsAsync.maybeWhen(
-      data: (c) => c.isIt,
-      orElse: () => roleIsIt,
+    final canViewAll = capsAsync.maybeWhen(
+      data: (c) => c.canViewAllTickets,
+      orElse: () => Permissions.canViewAllSupportTickets(
+        auth.user?.role,
+        companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+        username: auth.user?.username,
+      ),
     );
+    final isIt = canViewAll ||
+        capsAsync.maybeWhen(
+          data: (c) => c.isIt,
+          orElse: () => roleIsIt,
+        );
+    final includeClosed = _includeClosedOverride ?? canViewAll;
     final canWrite = Permissions.canWriteSupport(auth.permissions, auth.user?.role);
 
     return Scaffold(
@@ -117,7 +127,7 @@ class _SupportHubScreenState extends ConsumerState<SupportHubScreen> {
                       children: [
                         Expanded(
                           child: _TabButton(
-                            label: 'Tickets raised by others',
+                            label: canViewAll ? 'All tickets' : 'Tickets raised by others',
                             icon: Icons.assignment_outlined,
                             isSelected: _tab == 0,
                             onTap: () => setState(() => _tab = 0),
@@ -178,16 +188,16 @@ class _SupportHubScreenState extends ConsumerState<SupportHubScreen> {
                           'Show closed',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: _includeClosed ? FontWeight.bold : FontWeight.normal,
+                            fontWeight: includeClosed ? FontWeight.bold : FontWeight.normal,
                           ),
                         ),
-                        selected: _includeClosed,
-                        onSelected: (val) => setState(() => _includeClosed = val),
+                        selected: includeClosed,
+                        onSelected: (val) => setState(() => _includeClosedOverride = val),
                         showCheckmark: false,
                         avatar: Icon(
-                          _includeClosed ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+                          includeClosed ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
                           size: 16,
-                          color: _includeClosed ? AppColors.primaryBlue : (isDark ? Colors.white54 : Colors.black45),
+                          color: includeClosed ? AppColors.primaryBlue : (isDark ? Colors.white54 : Colors.black45),
                         ),
                       ),
                     ],
@@ -250,7 +260,8 @@ class _SupportHubScreenState extends ConsumerState<SupportHubScreen> {
                         statusFilter: _selectedStatusFilter,
                       )
                     : _QueueList(
-                        includeClosed: _includeClosed,
+                        includeClosed: includeClosed,
+                        canViewAll: canViewAll,
                         searchQuery: _searchQuery,
                         statusFilter: _selectedStatusFilter,
                       ),
@@ -457,11 +468,13 @@ class _MyTicketsList extends ConsumerWidget {
 class _QueueList extends ConsumerWidget {
   const _QueueList({
     required this.includeClosed,
+    this.canViewAll = false,
     this.searchQuery = '',
     this.statusFilter,
   });
 
   final bool includeClosed;
+  final bool canViewAll;
   final String searchQuery;
   final SupportTicketStatus? statusFilter;
 
@@ -496,14 +509,16 @@ class _QueueList extends ConsumerWidget {
               children: [
                 Icon(Icons.assignment_turned_in_outlined, size: 54, color: Colors.teal.shade300),
                 const SizedBox(height: 12),
-                const Text(
-                  'No tickets in your queue',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                Text(
+                  canViewAll ? 'No tickets found' : 'No tickets in your queue',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  'Assigned or transferred tickets raised by others will appear here.',
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                Text(
+                  canViewAll
+                      ? 'Every support ticket will appear here.'
+                      : 'Assigned or transferred tickets raised by others will appear here.',
+                  style: const TextStyle(color: Colors.grey, fontSize: 13),
                 ),
               ],
             ),
