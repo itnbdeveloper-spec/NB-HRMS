@@ -37,6 +37,9 @@
   <title>NBSince1946</title>
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="mrnb_splash.webp" type="image/webp">
+  <!-- Start the big downloads now instead of after flutter_bootstrap.js has run. -->
+  <link rel="preload" as="script" href="main.dart.js">
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <style>
     html, body { height: 100%; margin: 0; background: #000; }
     .flutter-loader,
@@ -121,6 +124,19 @@
       text-align: center;
       margin-top: 14px;
       min-height: 1.2em;
+      padding: 0 24px;
+    }
+    #nb-splash-retry {
+      display: none;
+      margin-top: 14px;
+      padding: 9px 22px;
+      border: 1px solid rgba(232, 201, 138, 0.6);
+      border-radius: 999px;
+      background: transparent;
+      color: #E8C98A;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
     }
     @keyframes nbspin { to { transform: rotate(360deg); } }
     @keyframes nbpulse {
@@ -149,7 +165,8 @@
     </div>
     <div id="nb-splash-title">Welcome to NB Infra Projects LTD.</div>
     <div id="nb-splash-subtitle">Real Estate & Financial Services</div>
-    <div id="nb-splash-status">Starting…</div>
+    <div id="nb-splash-status" role="status">Starting…</div>
+    <button id="nb-splash-retry" type="button">Reload</button>
     <div id="nb-splash-version">v1.0.2</div>
   </div>
   <script>
@@ -262,17 +279,66 @@
         } catch (_) {}
       }
 
-      window.__nbAbortSplash = dismiss;
-      window.__nbStopSplashSound = dismiss;
+      // Hide the splash only once Flutter has painted AND the app says the session
+      // check is done. Hiding it earlier exposes the empty black page.
+      var painted = false;
+      var appReady = false;
+      var fallbackTimer = null;
+
+      function dismissWhenReady() {
+        if (dismissed) return;
+        if (painted && appReady) {
+          clearTimeout(fallbackTimer);
+          dismiss();
+        } else if (!fallbackTimer) {
+          // Flutter is running, so there is a page behind the splash: if the other
+          // signal is slow (e.g. Remember Me sign-in), do not hold the user here.
+          fallbackTimer = setTimeout(dismiss, 4000);
+        }
+      }
+
+      function markAppReady() {
+        appReady = true;
+        dismissWhenReady();
+      }
+
+      window.__nbAbortSplash = markAppReady;
+      window.__nbStopSplashSound = markAppReady;
       window.__nbStartSplash = function () {};
 
       window.addEventListener('flutter-first-frame', function () {
-        setStatus('Ready');
-        dismiss();
+        painted = true;
+        dismissWhenReady();
       });
 
-      // Failsafe — never leave users stuck on splash
-      setTimeout(function () { if (!dismissed) dismiss(); }, 12000);
+      var retryEl = document.getElementById('nb-splash-retry');
+      retryEl.addEventListener('click', function () { window.location.reload(); });
+
+      function offerReload(text) {
+        if (dismissed || painted || appReady) return;
+        setStatus(text);
+        retryEl.style.display = 'block';
+      }
+
+      // Script load failures do not bubble, so listen in the capture phase.
+      var loadFailed = false;
+      window.addEventListener('error', function (event) {
+        var el = event.target;
+        if (!el || el.tagName !== 'SCRIPT') return;
+        if (!/(main\.dart|flutter_bootstrap)\.js/.test(el.src || '')) return;
+        loadFailed = true;
+        offerReload('Could not load the app. Check your internet and reload.');
+      }, true);
+
+      // Slow network: keep the splash up and say so, never drop to a blank page.
+      setTimeout(function () {
+        if (!dismissed && !painted && !loadFailed) {
+          setStatus('Still loading. Your connection seems slow…');
+        }
+      }, 10000);
+      setTimeout(function () {
+        if (!loadFailed) offerReload('This is taking longer than usual. You can wait or reload.');
+      }, 45000);
     })();
   </script>
   <script src="flutter_bootstrap.js?v=crm-fast-boot-v1" async></script>
