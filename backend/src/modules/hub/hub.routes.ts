@@ -474,27 +474,96 @@ hubBridgeRouter.patch('/partners/:id/assign', async (req: Request, res: Response
   }
 });
 
-const HUB_LEAD_READONLY_MSG =
-  'Lead operations are disabled in NB Hub. Leads and CP leads can only be viewed in NB Hub and must be added or managed from NB CRM.';
-
-/** Hub app: lead mutations are disabled — view-only in NB Hub. */
-hubBridgeRouter.patch('/leads/:leadId/status', (_req: Request, res: Response) => {
-  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
+/** Hub app: update a CRM lead's status (syncs directly with NB CRM). */
+hubBridgeRouter.patch('/leads/:leadId/status', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const status = String(req.body?.status || '').trim().toUpperCase();
+    const remarks = req.body?.remarks ? String(req.body.remarks).trim() : undefined;
+    if (!leadId || !status) {
+      return res.status(400).json({ success: false, message: 'leadId and status are required' });
+    }
+    const { crmService } = await import('../crm/crm.service');
+    const updated = await crmService.updateLeadStatus(
+      leadId,
+      status as any,
+      { remarks },
+      { role: 'ADMIN' },
+    );
+    return res.json({ success: true, data: updated });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to update lead status' });
+  }
 });
 
-/** Hub app: lead transfer is disabled — view-only in NB Hub. */
-hubBridgeRouter.post('/leads/:leadId/transfer', (_req: Request, res: Response) => {
-  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
+/** Hub app: transfer/reassign a CRM lead to another staff member (syncs directly with NB CRM). */
+hubBridgeRouter.post('/leads/:leadId/transfer', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const targetEmployeeId = Number(req.body?.targetEmployeeId);
+    const remarks = req.body?.remarks ? String(req.body.remarks).trim() : undefined;
+    const actorName = req.body?.actorName ? String(req.body.actorName).trim() : 'NB Hub Admin';
+    if (!leadId || !Number.isFinite(targetEmployeeId) || targetEmployeeId <= 0) {
+      return res.status(400).json({ success: false, message: 'Valid leadId and targetEmployeeId are required' });
+    }
+    const { crmService } = await import('../crm/crm.service');
+    const updated = await crmService.transferLead(
+      leadId,
+      targetEmployeeId,
+      remarks,
+      { role: 'ADMIN', username: actorName },
+    );
+    return res.json({ success: true, data: updated });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to transfer lead' });
+  }
 });
 
-/** Hub app: lead comments are disabled — view-only in NB Hub. */
-hubBridgeRouter.post('/leads/:leadId/comments', (_req: Request, res: Response) => {
-  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
+/** Hub app: add a comment on a CRM lead (syncs directly with NB CRM & Visitor Desk). */
+hubBridgeRouter.post('/leads/:leadId/comments', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const comment = String(req.body?.comment || '').trim();
+    const actorName = req.body?.actorName ? String(req.body.actorName).trim() : 'NB Hub';
+    if (!leadId || !comment) {
+      return res.status(400).json({ success: false, message: 'leadId and comment are required' });
+    }
+    const { crmService } = await import('../crm/crm.service');
+    const updated = await crmService.addLeadComment(leadId, comment, { authorName: actorName });
+    return res.json({ success: true, data: updated });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to add comment' });
+  }
 });
 
-/** Hub app: lead follow-ups are disabled — view-only in NB Hub. */
-hubBridgeRouter.post('/leads/:leadId/follow-ups', (_req: Request, res: Response) => {
-  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
+/** Hub app: schedule/add a follow-up on a CRM lead (syncs directly with NB CRM). */
+hubBridgeRouter.post('/leads/:leadId/follow-ups', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const remarks = String(req.body?.remarks || '').trim();
+    const scheduledDate = String(req.body?.scheduledDate || new Date().toISOString().split('T')[0]).trim();
+    const scheduledTime = String(req.body?.scheduledTime || '11:00 AM').trim();
+    const remindBeforeMinutes =
+      req.body?.remindBeforeMinutes === null
+        ? null
+        : Number.isFinite(Number(req.body?.remindBeforeMinutes))
+          ? Number(req.body.remindBeforeMinutes)
+          : 10;
+    if (!leadId || !remarks) {
+      return res.status(400).json({ success: false, message: 'leadId and remarks are required' });
+    }
+    const { crmService } = await import('../crm/crm.service');
+    const followUp = await crmService.createFollowUp({
+      leadId,
+      scheduledDate,
+      scheduledTime,
+      remindBeforeMinutes,
+      remarks,
+    });
+    return res.json({ success: true, data: followUp });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to add follow-up' });
+  }
 });
 
 // =============================================================================
