@@ -228,20 +228,35 @@ async function serializeChannel(
   });
 
   const last = channel.messages[0];
+  const isSystemReadOnly =
+    channel.topic === 'SYSTEM_READ_ONLY' ||
+    Boolean(channel.directKey?.startsWith('SYSTEM_VISITOR_DESK:'));
+
   const isSelfDm =
+    !isSystemReadOnly &&
     channel.type === 'DIRECT' &&
     channel.members.length > 0 &&
     channel.members.every((m) => m.userId === me);
 
   const other =
-    channel.type === 'DIRECT' ? members.find((m) => m.userId !== me) ?? null : null;
+    !isSystemReadOnly && channel.type === 'DIRECT'
+      ? members.find((m) => m.userId !== me) ?? null
+      : null;
   const selfMember = members.find((m) => m.userId === me) ?? null;
 
   return {
     id: channel.id,
     type: channel.type,
-    name: channel.type === 'GROUP' ? channel.name : isSelfDm ? 'Note to self' : other?.name ?? channel.name,
+    name: isSystemReadOnly
+      ? channel.name || 'Visitor Desk'
+      : channel.type === 'GROUP'
+        ? channel.name
+        : isSelfDm
+          ? 'Note to self'
+          : other?.name ?? channel.name,
     topic: channel.topic,
+    isSystemReadOnly,
+    canSend: !isSystemReadOnly,
     avatarUrl: channel.type === 'GROUP' ? channel.avatarUrl : isSelfDm ? selfMember?.photoUrl ?? null : other?.photoUrl ?? null,
     createdById: channel.createdById,
     createdAt: channel.createdAt,
@@ -482,6 +497,16 @@ export const chatService = {
     replyToId?: string;
     attachments?: { bucketKey: string; fileUrl: string; fileName: string; mimeType: string; sizeBytes: number }[];
   }) {
+    const channelMeta = await prisma.chatChannel.findUnique({
+      where: { id: opts.channelId },
+      select: { topic: true, directKey: true },
+    });
+    if (
+      channelMeta?.topic === 'SYSTEM_READ_ONLY' ||
+      channelMeta?.directKey?.startsWith('SYSTEM_VISITOR_DESK:')
+    ) {
+      throw new Error('Visitor Desk is a read-only system channel. You cannot reply here.');
+    }
     const member = await prisma.chatChannelMember.findFirst({
       where: { channelId: opts.channelId, userId: opts.senderId, leftAt: null },
     });
@@ -667,6 +692,89 @@ export const chatService = {
       fileName: file.originalname || 'file',
       mimeType: file.mimetype || 'application/octet-stream',
     });
+  },
+
+  /**
+   * Sends a read-only system notification from "Visitor Desk" (non-user) to each
+   * recipient employee's dedicated Visitor Desk system channel.
+   */
+  async sendVisitorDeskLeadMessage(opts: {
+    recipientEmployeeIds: number[];
+    content: string;
+    title?: string;
+  }) {
+    const empIds = Array.from(
+      new Set(opts.recipientEmployeeIds.map(Number).filter((n) => Number.isFinite(n) && n > 0)),
+    );
+    if (empIds.length === 0 || !opts.content.trim()) return;
+
+    const users = await prisma.user.findMany({
+      where: { employeeId: { in: empIds }, isActive: true },
+      select: { id: true, employeeId: true },
+    });
+    if (users.length === 0) return;
+
+    const { getIo, emitChatNewMessage } = await import('./socket');
+    const io = getIo();
+
+    for (const u of users) {
+      const directKey = `SYSTEM_VISITOR_DESK:${u.id}`;
+      let channel = await prisma.chatChannel.findUnique({ where: { directKey } });
+      if (!channel) {
+        channel = await prisma.chatChannel.create({
+          data: {
+            type: 'DIRECT',
+            name: 'Visitor Desk',
+            topic: 'SYSTEM_READ_ONLY',
+            directKey,
+            createdById: u.id,
+            members: {
+              create: [{ userId: u.id, role: 'member' }],
+            },
+          },
+        });
+      } else {
+        await prisma.chatChannelMember.upsert({
+          where: { channelId_userId: { channelId: channel.id, userId: u.id } },
+          update: { leftAt: null },
+          create: { channelId: channel.id, userId: u.id, role: 'member' },
+        });
+      }
+
+      const msg = await prisma.chatMessage.create({
+        data: {
+          channelId: channel.id,
+          senderId: u.id,
+          content: opts.content.trim(),
+        },
+        include: { attachments: true, reactions: true, replyTo: true },
+      });
+      await prisma.chatChannel.update({
+        where: { id: channel.id },
+        data: { updatedAt: new Date(), name: 'Visitor Desk', topic: 'SYSTEM_READ_ONLY' },
+      });
+
+      const receipts = await receiptMembers(channel.id);
+      const [serialized] = await serializeMessages([msg], u.id, receipts);
+      const payload = {
+        ...serialized,
+        senderName: 'Visitor Desk',
+        isSystemMessage: true,
+        memberUserIds: [u.id],
+      };
+
+      try {
+        emitChatNewMessage(channel.id, payload);
+        io?.to(`user:${u.id}`).emit('new_message', payload);
+        io?.to(`user:${u.id}`).emit('push_notify', {
+          kind: 'chat',
+          title: opts.title || 'Visitor Desk · Lead Arrived',
+          body: opts.content.trim().split('\n')[0],
+          channelId: channel.id,
+          path: '/chat',
+        });
+      } catch (_) {}
+    }
   },
 };
 

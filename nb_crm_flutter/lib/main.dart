@@ -113,16 +113,20 @@ void main() async {
   final router = createAppRouter(authBloc);
 
   if (!kIsWeb) {
-    unawaited(WidgetSyncService.init(onWidgetClick: (uri) {
-      if (uri != null) {
-        WidgetSyncService.setPendingLaunchUri(uri);
-        final action = uri.queryParameters['action'] ?? 'punch';
-        if (authBloc.state.isAuthenticated) {
-          WidgetSyncService.consumePendingLaunchUri();
-          router.go('/attendance?action=$action&source=widget');
+    final isWidgetPunchOverlay =
+        WidgetsBinding.instance.platformDispatcher.defaultRouteName == '/widget-punch';
+    if (!isWidgetPunchOverlay) {
+      unawaited(WidgetSyncService.init(onWidgetClick: (uri) {
+        if (uri != null) {
+          WidgetSyncService.setPendingLaunchUri(uri);
+          final action = uri.queryParameters['action'] ?? 'punch';
+          if (authBloc.state.isAuthenticated) {
+            WidgetSyncService.consumePendingLaunchUri();
+            router.go('/attendance?action=$action&source=widget');
+          }
         }
-      }
-    }));
+      }));
+    }
   }
 
   runApp(

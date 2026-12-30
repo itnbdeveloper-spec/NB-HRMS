@@ -421,6 +421,12 @@ class VisitorRepository {
     String id, {
     String? buildingId,
     String? buildingName,
+    bool? isSiteVisit,
+    int? siteVisitNumber,
+    String? purpose,
+    int? hostEmployeeId,
+    String? hostName,
+    String? remarks,
   }) async {
     return _dio.patchEnvelope<VisitorLog>(
       'visitors/$id/check-in',
@@ -428,6 +434,12 @@ class VisitorRepository {
         'via': 'DESK',
         if (buildingId != null && buildingId.isNotEmpty) 'buildingId': buildingId,
         if (buildingName != null && buildingName.isNotEmpty) 'buildingName': buildingName,
+        if (isSiteVisit != null) 'isSiteVisit': isSiteVisit,
+        if (siteVisitNumber != null) 'siteVisitNumber': siteVisitNumber,
+        if (purpose != null && purpose.isNotEmpty) 'purpose': purpose,
+        if (hostEmployeeId != null) 'hostEmployeeId': hostEmployeeId,
+        if (hostName != null && hostName.isNotEmpty) 'hostName': hostName,
+        if (remarks != null && remarks.isNotEmpty) 'remarks': remarks,
       },
       parse: (raw) {
         if (raw is! Map) throw const FormatException('Invalid check-in response');

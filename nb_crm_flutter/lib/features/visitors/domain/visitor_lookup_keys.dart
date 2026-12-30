@@ -37,13 +37,15 @@ final List<LookupOption> kDefaultVisitorTypes = [
 ];
 
 final List<LookupOption> kDefaultVisitorPurposes = [
-  const LookupOption(id: 'v_pur_1', category: kVisitorPurpose, code: 'BUSINESS_MEETING', label: 'Business Meeting', sortOrder: 1),
-  const LookupOption(id: 'v_pur_2', category: kVisitorPurpose, code: 'JOB_INTERVIEW', label: 'Job Interview', sortOrder: 2),
-  const LookupOption(id: 'v_pur_3', category: kVisitorPurpose, code: 'VENDOR_MEET', label: 'Vendor Discussion', sortOrder: 3),
-  const LookupOption(id: 'v_pur_4', category: kVisitorPurpose, code: 'MAINTENANCE_SERVICE', label: 'Maintenance / Service', sortOrder: 4),
-  const LookupOption(id: 'v_pur_5', category: kVisitorPurpose, code: 'SITE_INSPECTION', label: 'Site Inspection / Audit', sortOrder: 5),
-  const LookupOption(id: 'v_pur_6', category: kVisitorPurpose, code: 'DELIVERY_PICKUP', label: 'Delivery / Pickup', sortOrder: 6),
-  const LookupOption(id: 'v_pur_7', category: kVisitorPurpose, code: 'OTHER', label: 'Other', sortOrder: 7),
+  const LookupOption(id: 'v_pur_sh', category: kVisitorPurpose, code: 'SAMPLE_HOUSE', label: 'Sample House', sortOrder: 1),
+  const LookupOption(id: 'v_pur_sv', category: kVisitorPurpose, code: 'SITE_VISIT', label: 'Site Visit', sortOrder: 2),
+  const LookupOption(id: 'v_pur_1', category: kVisitorPurpose, code: 'BUSINESS_MEETING', label: 'Business Meeting', sortOrder: 3),
+  const LookupOption(id: 'v_pur_2', category: kVisitorPurpose, code: 'JOB_INTERVIEW', label: 'Job Interview', sortOrder: 4),
+  const LookupOption(id: 'v_pur_3', category: kVisitorPurpose, code: 'VENDOR_MEET', label: 'Vendor Discussion', sortOrder: 5),
+  const LookupOption(id: 'v_pur_4', category: kVisitorPurpose, code: 'MAINTENANCE_SERVICE', label: 'Maintenance / Service', sortOrder: 6),
+  const LookupOption(id: 'v_pur_5', category: kVisitorPurpose, code: 'SITE_INSPECTION', label: 'Site Inspection / Audit', sortOrder: 7),
+  const LookupOption(id: 'v_pur_6', category: kVisitorPurpose, code: 'DELIVERY_PICKUP', label: 'Delivery / Pickup', sortOrder: 8),
+  const LookupOption(id: 'v_pur_7', category: kVisitorPurpose, code: 'OTHER', label: 'Other', sortOrder: 9),
 ];
 
 final List<LookupOption> kDefaultVisitorMeetingLocations = [

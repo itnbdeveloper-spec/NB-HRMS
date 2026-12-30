@@ -555,7 +555,7 @@ export class HubApiService {
     const defaults = {
       bronzeMinDeals: 1,
       silverMinDeals: 3,
-      goldMinDeals: 6,
+      goldMinDeals: 5,
       bronzeLabel: 'Bronze',
       silverLabel: 'Silver',
       goldLabel: 'Gold',
@@ -949,6 +949,8 @@ export class HubApiService {
       const commissionRate = dc ? Number(dc.commissionRate || 0) : null;
       const commissionAmount = dc ? Number(dc.commissionAmount || 0) : 0;
 
+      const cpHistoryArr = Array.isArray(cf.cpHistory) ? cf.cpHistory : [];
+      const isCpTransferred = Boolean(cf.isCpTransferred || cpHistoryArr.length > 0);
       return {
         id: lead.id,
         name: lead.name || 'Unnamed Client',
@@ -956,6 +958,10 @@ export class HubApiService {
         scope: lead.scope,
         status: lead.status,
         leadSource: lead.leadSource,
+        isCpTransferred,
+        isTransferredLead: isCpTransferred,
+        cpTransferCount: cpHistoryArr.length,
+        cpHistory: cpHistoryArr,
         projectName: lead.campaign?.project?.name || cf.projectName || null,
         campaignName: lead.campaign?.name || null,
         unitNo: cf.unitNo || cf.unitNumber || null,
@@ -1068,6 +1074,48 @@ export class HubApiService {
       const siteVisitsDone = currentClients.filter(
         (c) => c.siteVisitCount > 0 || c.status === 'SITE_VISIT_DONE',
       ).length;
+
+      // 3-Monthly Average of Visits Done (rolling 90 days / 3 months)
+      const ninetyDaysAgoMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
+      let visitsLast3Months = 0;
+      for (const lead of leads) {
+        const cf = (lead.customFields as Record<string, any>) || {};
+        const isCurrentOwner =
+          (lead.hubPartnerId && lead.hubPartnerId === partner.id) ||
+          (!lead.hubPartnerId &&
+            matchesPartnerNameOrPhone(
+              partner,
+              lead.channelPartnerName,
+              cf.channelPartnerPhone,
+            ));
+        if (!isCurrentOwner) continue;
+
+        const siteVisitsArr = Array.isArray(cf.siteVisits) ? cf.siteVisits : [];
+        if (siteVisitsArr.length > 0) {
+          for (const sv of siteVisitsArr) {
+            const rawDt = sv?.visitedAt || sv?.date || sv?.createdAt || sv?.checkedInAt || lead.visitedAt || lead.updatedAt;
+            const ts = rawDt ? new Date(rawDt).getTime() : NaN;
+            if (Number.isFinite(ts) && ts >= ninetyDaysAgoMs) {
+              visitsLast3Months += 1;
+            }
+          }
+        } else {
+          const visitCount =
+            typeof cf.siteVisitCount === 'number'
+              ? cf.siteVisitCount
+              : lead.visitedAt || lead.status === 'SITE_VISIT_DONE'
+                ? 1
+                : 0;
+          if (visitCount > 0) {
+            const rawDt = lead.visitedAt || lead.updatedAt || lead.createdAt;
+            const ts = rawDt ? new Date(rawDt).getTime() : NaN;
+            if (Number.isFinite(ts) && ts >= ninetyDaysAgoMs) {
+              visitsLast3Months += Math.max(1, visitCount);
+            }
+          }
+        }
+      }
+      const threeMonthVisitAvg = Number((visitsLast3Months / 3).toFixed(2));
       const wonClients = currentClients.filter((c) => c.status === 'WON' || c.isDealWon === true).length;
       const partnerDeals = currentClients
         .filter((c) => c.isDealWon === true)
@@ -1105,15 +1153,15 @@ export class HubApiService {
       let tier: 'GOLD' | 'SILVER' | 'BRONZE' | 'NONE' = 'NONE';
       let tierLabel = 'Standard';
       let tierColor = '#64748B';
-      if (dealsCount >= tierConfig.goldMinDeals) {
+      if (threeMonthVisitAvg >= tierConfig.goldMinDeals) {
         tier = 'GOLD';
         tierLabel = tierConfig.goldLabel;
         tierColor = tierConfig.goldColor;
-      } else if (dealsCount >= tierConfig.silverMinDeals) {
+      } else if (threeMonthVisitAvg >= tierConfig.silverMinDeals) {
         tier = 'SILVER';
         tierLabel = tierConfig.silverLabel;
         tierColor = tierConfig.silverColor;
-      } else if (dealsCount >= tierConfig.bronzeMinDeals) {
+      } else if (threeMonthVisitAvg >= tierConfig.bronzeMinDeals) {
         tier = 'BRONZE';
         tierLabel = tierConfig.bronzeLabel;
         tierColor = tierConfig.bronzeColor;
@@ -1133,6 +1181,8 @@ export class HubApiService {
           tier,
           tierLabel,
           tierColor,
+          visitsLast3Months,
+          threeMonthVisitAvg,
           // CRM hierarchy UI aliases
           firmName: normalizedPartner.company_or_firm_name,
           fullName: normalizedPartner.contact_person_name,
@@ -1148,6 +1198,8 @@ export class HubApiService {
           transferredOut: transferredOutClients.length,
           siteVisitsDone,
           siteVisits: siteVisitsDone,
+          visitsLast3Months,
+          threeMonthVisitAvg,
           wonClients,
           disbursed: wonClients,
           dealsCount,

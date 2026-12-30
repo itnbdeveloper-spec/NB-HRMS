@@ -227,7 +227,16 @@ crmRouter.get('/sms/logs', requireCrmSubmodule('CRM_SETTINGS'), crmController.ge
 crmRouter.get('/kpi', requireCrmSubmodule('CRM_DASHBOARD'), crmController.getKpiMetrics);
 
 // General CRM (Leads, Campaigns, Follow-ups, Projects, Sales) - gated on CRM / PRE_SALES / SALES
-const generalCrmGuard = (req: any, res: any, next: any) => {
+const generalCrmGuard = async (req: any, res: any, next: any) => {
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    try {
+      const { hubAdminsService } = await import('../hub/hub-admins.service');
+      const profiles = await hubAdminsService.getHubAdminProfilesForUser(req.user);
+      if (profiles.length > 0) {
+        return next();
+      }
+    } catch (_) {}
+  }
   const isFinserve = req.crmScope === 'NB_FINSERVE';
   const modules = isFinserve
     ? ['FIN_CRM_PRE_SALES', 'FIN_CRM_SALES', 'FIN_CRM_DASHBOARD']
@@ -288,6 +297,7 @@ crmRouter.get('/admin/lead-mine', generalCrmGuard, crmAdminGuard, crmController.
 crmRouter.get('/leads/export-excel', generalCrmGuard, crmAdminGuard, crmController.exportLeadsExcel);
 crmRouter.get('/leads', generalCrmGuard, crmController.getLeads);
 crmRouter.get('/leads/check-phone', generalCrmGuard, crmController.checkPhone);
+crmRouter.get('/visitor-desk-matches', generalCrmGuard, crmController.searchVisitorDeskMatches);
 crmRouter.post('/leads', generalCrmGuard, crmController.createLead);
 crmRouter.post('/leads/merge', generalCrmGuard, crmController.mergeLeads);
 crmRouter.post('/leads/import-excel/preview', generalCrmGuard, crmAdminGuard, upload.single('file'), crmController.previewExcelImport);
@@ -310,7 +320,7 @@ crmRouter.post(
 crmRouter.post(
   '/leads/:id/transfer-cp',
   generalCrmGuard,
-  requireFeatureOrParent(['CRM_LEAD_TRANSFER', 'CRM_PARTNERS'], 'CRM', 'WRITE'),
+  crmAdminGuard,
   crmController.transferLeadToCp,
 );
 crmRouter.post('/leads/:id/mark-unique', generalCrmGuard, async (req, res) => {

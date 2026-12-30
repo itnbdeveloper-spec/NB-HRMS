@@ -553,6 +553,25 @@ class CrmRepository {
     return {'exists': false};
   }
 
+  Future<List<Map<String, dynamic>>> searchVisitorDeskMatches(String query) async {
+    final q = query.trim();
+    if (q.length < 2) return const [];
+    try {
+      final res = await _dio.dio.get<Map<String, dynamic>>(
+        'crm/visitor-desk-matches',
+        queryParameters: {'q': q},
+      );
+      final data = res.data?['data'];
+      if (data is List) {
+        return data
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   Future<Map<String, dynamic>> mergeLeads({
     required String primaryLeadId,
     required String duplicateLeadId,

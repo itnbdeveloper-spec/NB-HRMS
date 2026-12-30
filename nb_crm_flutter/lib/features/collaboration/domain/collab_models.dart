@@ -77,6 +77,9 @@ class ChatChannel {
 
   bool get isGroup => type == 'GROUP';
 
+  bool get isSystemReadOnly =>
+      topic == 'SYSTEM_READ_ONLY' || (name == 'Visitor Desk' && !isGroup && members.length <= 1);
+
   List<CollabProfile> others(String? me) => members.where((m) => m.userId != me).toList();
 
   bool anyOtherOnline(String? me) => members.any((m) => m.online && m.userId != me);

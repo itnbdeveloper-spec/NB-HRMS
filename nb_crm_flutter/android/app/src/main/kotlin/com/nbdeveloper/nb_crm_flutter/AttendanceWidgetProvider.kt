@@ -76,11 +76,11 @@ class AttendanceWidgetProvider : HomeWidgetProvider() {
                     views.setInt(R.id.btn_action, "setBackgroundResource", R.drawable.widget_btn_completed)
                 }
 
-                // Official HomeWidgetLaunchIntent handles background launch permissions on modern Android versions
+                // Launch transparent overlay activity for direct biometric/PIN punch without opening full CRM app
                 val punchUri = Uri.parse("nbhrms://attendance?action=punch&source=widget")
                 val punchPendingIntent = HomeWidgetLaunchIntent.getActivity(
                     context,
-                    MainActivity::class.java,
+                    WidgetPunchActivity::class.java,
                     punchUri
                 )
                 views.setOnClickPendingIntent(R.id.btn_action, punchPendingIntent)

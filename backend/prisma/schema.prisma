@@ -4611,6 +4611,8 @@ model VisitorLog {
   customVisitorTypeText String?   @map("custom_visitor_type_text")
   partnerRole           String?   @map("partner_role") // CP, CA, DSA
   purpose               String
+  isSiteVisit           Boolean   @default(false) @map("is_site_visit")
+  siteVisitNumber       Int?      @map("site_visit_number")
   meetingLocation String?   @map("meeting_location")
   
   hostEmployeeId  Int       @map("host_employee_id")

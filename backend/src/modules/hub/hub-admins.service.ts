@@ -274,6 +274,23 @@ export const hubAdminsService = {
     const keepCodes = new Set(resolved.map((r) => r.employeeCode));
 
     await prisma.$transaction(async (tx) => {
+      // Ensure legacy employee_id column (if present) does not block employee_code-only inserts.
+      await tx.$executeRawUnsafe(`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'app2_hub_admins'
+              AND column_name = 'employee_id'
+              AND is_nullable = 'NO'
+          ) THEN
+            ALTER TABLE "app2_hub_admins" ALTER COLUMN "employee_id" DROP NOT NULL;
+          END IF;
+        END $$;
+      `);
+
       // Deactivate removed admins
       await tx.app2HubAdmin.updateMany({
         where: { isActive: true, employeeCode: { notIn: [...keepCodes] } },

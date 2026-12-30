@@ -260,6 +260,108 @@ class GeofencedPunchService {
     }
   }
 
+  /// Direct home-screen widget punch flow:
+  /// 1. Verifies local biometricToken is registered
+  /// 2. Immediately prompts Fingerprint / Face ID / Device PIN/Password
+  /// 3. Checks GPS + attendance zone, submits punch (with reason dialog if needed)
+  /// 4. Kicks live tracking
+  /// Throws a user-friendly [Exception] on failure so the overlay card can render it.
+  Future<void> executeWidgetPunch(
+    BuildContext context,
+    int employeeId, {
+    ValueChanged<String>? onStatus,
+  }) async {
+    final token = await storage.readBiometricToken(employeeId);
+    if (token == null || token.isEmpty) {
+      final registered = await _registeredDeviceLabel(employeeId);
+      throw Exception(
+        registered != null && registered.isNotEmpty
+            ? 'Punch in from your registered device: $registered.'
+            : 'Fingerprint / PIN is not registered yet. Open Attendance to register.',
+      );
+    }
+
+    onStatus?.call('Verify your Fingerprint, Face ID, or PIN…');
+    if (!context.mounted) return;
+    final biometricVerified = await _confirmIdentity(
+      context,
+      title: 'Authenticate',
+      message: 'Authenticate with Fingerprint, Face ID, or PIN to punch in/out',
+    );
+    if (!biometricVerified) {
+      throw Exception('Authentication cancelled.');
+    }
+
+    onStatus?.call('Checking location…');
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      throw Exception('Location services are disabled. Please enable GPS.');
+    }
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) {
+        throw Exception('Location permission is required to punch.');
+      }
+    }
+    if (permission == LocationPermission.deniedForever) {
+      throw Exception('Location permission is permanently denied in Settings.');
+    }
+
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+      ),
+    );
+
+    onStatus?.call('Verifying attendance zone…');
+    await dio.postEnvelope(
+      'attendance/my/verify-location',
+      data: {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+      },
+      parse: (r) => r,
+    );
+
+    onStatus?.call('Recording punch…');
+    final deviceInfoMap = await _deviceInfo();
+
+    Future<void> sendPunchRequest([String? reason]) async {
+      await dio.postEnvelope(
+        'attendance/my/punch',
+        data: {
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+          'deviceInfo': deviceInfoMap,
+          'biometricVerified': biometricVerified,
+          'biometricToken': token,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        },
+        parse: (r) => r,
+      );
+    }
+
+    try {
+      await sendPunchRequest();
+    } catch (e) {
+      if (e.toString().contains('REASON_REQUIRED')) {
+        if (!context.mounted) return;
+        final reason = await _promptForReason(context);
+        if (reason == null || reason.trim().isEmpty) {
+          throw Exception('Punch cancelled. Reason is required after 2 punches.');
+        }
+        onStatus?.call('Submitting punch with reason…');
+        await sendPunchRequest(reason);
+      } else {
+        rethrow;
+      }
+    }
+
+    await _kickLiveTracking(position);
+  }
+
   /// Immediately post live GPS + start continuous tracking after punch.
   Future<void> _kickLiveTracking(Position position) async {
     try {

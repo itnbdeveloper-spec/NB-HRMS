@@ -434,6 +434,69 @@ export const crmService = {
       }
     }
 
+    // Ensure default "Visitor Desk Leads" campaign exists in PRE_SALES
+    if (module === 'PRE_SALES') {
+      const vdCode = isFinserve ? 'FINSERVE_VISITOR_DESK_LEADS' : 'VISITOR_DESK_LEADS';
+      let vdCamp = await prisma.crmCampaign.findUnique({ where: { code: vdCode } }).catch(() => null);
+      if (!vdCamp) {
+        try {
+          vdCamp = await prisma.crmCampaign.create({
+            data: {
+              name: 'Visitor Desk Leads',
+              code: vdCode,
+              description: 'Leads generated in CRM from Visitor Desk entries',
+              webhookToken: crypto.randomBytes(12).toString('hex'),
+              module: 'PRE_SALES',
+              scope,
+              isActive: true,
+            },
+          });
+        } catch (err: any) {
+          if (err?.code === 'P2002') {
+            vdCamp = await prisma.crmCampaign.findUnique({ where: { code: vdCode } }).catch(() => null);
+          }
+        }
+      }
+      if (vdCamp) {
+        const existingCols = await prisma.crmColumnConfig.count({
+          where: { campaignId: vdCamp.id, scope },
+        });
+        if (existingCols === 0) {
+          const vdCols = [
+            { columnKey: 'Client_Name', label: 'Client Name', dataType: 'TEXT', isRequired: true, displayOrder: 1, options: [] as string[] },
+            { columnKey: 'Phone', label: 'Phone', dataType: 'PHONE', isRequired: true, displayOrder: 2, options: [] as string[] },
+            { columnKey: 'Location', label: 'Location', dataType: 'TEXT', isRequired: false, displayOrder: 3, options: [] as string[] },
+            { columnKey: 'Purpose_of_Buying', label: 'Purpose of Buying', dataType: 'SELECT', isRequired: false, displayOrder: 4, options: ['Self Use', 'Investment'] },
+            { columnKey: 'Source', label: 'Source', dataType: 'SELECT', isRequired: false, displayOrder: 5, options: ['With CP', 'Walk-in', 'WhatsApp Lead', 'Hoardings', 'Newspaper', 'Meta'] },
+            { columnKey: 'CP_Firm_Name', label: 'CP Firm Name', dataType: 'TEXT', isRequired: false, displayOrder: 6, options: [] as string[] },
+            { columnKey: 'Configuration', label: 'Configuration', dataType: 'SELECT', isRequired: false, displayOrder: 7, options: ['4BHK', '5BHK', '5BHK Penthouse'] },
+            { columnKey: 'Occupation', label: 'Occupation', dataType: 'TEXT', isRequired: false, displayOrder: 8, options: [] as string[] },
+            { columnKey: 'Budget_Range', label: 'Budget Range', dataType: 'TEXT', isRequired: false, displayOrder: 9, options: [] as string[] },
+            { columnKey: 'Purchase_Timeline', label: 'Purchase Timeline', dataType: 'TEXT', isRequired: false, displayOrder: 10, options: [] as string[] },
+            { columnKey: 'Notes', label: 'Notes', dataType: 'TEXT', isRequired: false, displayOrder: 11, options: [] as string[] },
+          ];
+          for (const col of vdCols) {
+            await prisma.crmColumnConfig.create({
+              data: {
+                scope,
+                module: 'PRE_SALES',
+                campaignId: vdCamp.id,
+                columnKey: col.columnKey,
+                label: col.label,
+                dataType: col.dataType,
+                options: col.options,
+                isRequired: col.isRequired,
+                isSystem: false,
+                isVisibleInTable: true,
+                displayOrder: col.displayOrder,
+                isActive: true,
+              },
+            }).catch(() => {});
+          }
+        }
+      }
+    }
+
     if (campaign.scope !== scope) {
       campaign = await prisma.crmCampaign.update({
         where: { id: campaign.id },
@@ -1628,6 +1691,9 @@ export const crmService = {
     /** Company-admin grant keeps designation role but must still see all CRM leads. */
     companyAdminGranted?: boolean;
     userEmployeeId?: number;
+    userId?: string;
+    userEmail?: string;
+    userEmployeeCode?: string;
     userPermissions?: Record<string, string[]>;
     page?: number;
     limit?: number;
@@ -1665,8 +1731,25 @@ export const crmService = {
         (r) => roleUpper === r || roleCompact === r.replace(/_/g, '') || roleUpper.includes(r),
       );
 
-    // If non-admin user is logged in, enforce flow and assignment scoping
-    if (!isAdmin && query.userEmployeeId) {
+    let isHubPartnerAdmin = false;
+    if (!isAdmin && (query.userEmployeeId || query.userId || query.userEmail)) {
+      try {
+        const { hubAdminsService } = await import('../hub/hub-admins.service');
+        const hubProfiles = await hubAdminsService.getHubAdminProfilesForUser({
+          id: query.userId,
+          employeeId: query.userEmployeeId,
+          email: query.userEmail,
+          employeeCode: query.userEmployeeCode,
+          role: rawRole,
+          companyAdminGranted: query.companyAdminGranted === true,
+        });
+        isHubPartnerAdmin = hubProfiles.length > 0;
+      } catch (_) {}
+    }
+
+    // Full Admin and Hub Partner Admins (CP/CA/DSA/Member Admin) can view ALL leads.
+    // Assigned telecallers / non-admins view their own leads (and campaign-assigned leads).
+    if (!isAdmin && !isHubPartnerAdmin && query.userEmployeeId) {
       const pools = await this.getAssignedTelecallerPools(scope);
       const isExcelAssigned = pools.excelIds.includes(query.userEmployeeId);
       const isMetaAssigned = pools.webhookIds.includes(query.userEmployeeId);
@@ -1718,23 +1801,6 @@ export const crmService = {
       if (campaignIdsAssignedToUser.length > 0) {
         visibilityOr.push({ campaignId: { in: campaignIdsAssignedToUser } });
       }
-      try {
-        const { hubAdminsService, visitorTypesForProfiles } = await import('../hub/hub-admins.service');
-        const hubProfiles = await hubAdminsService.getHubAdminProfilesForUser({
-          employeeId: query.userEmployeeId,
-          role: rawRole,
-        });
-        if (hubProfiles.length > 0) {
-          const partnerSources = visitorTypesForProfiles(hubProfiles);
-          visibilityOr.push({ leadSource: { in: partnerSources } });
-          for (const p of hubProfiles) {
-            visibilityOr.push({ customFields: { path: ['partnerRole'], equals: p } });
-          }
-          if (hubProfiles.includes('CP')) {
-            visibilityOr.push({ hubPartnerId: { not: null } });
-          }
-        }
-      } catch (_) {}
       const visibilityBlock: any = { OR: visibilityOr };
 
       // Channel Partner leads: only designated CP viewer (+ admins) may see them
@@ -1961,6 +2027,9 @@ export const crmService = {
     userRole?: string;
     companyAdminGranted?: boolean;
     userEmployeeId?: number;
+    userId?: string;
+    userEmail?: string;
+    userEmployeeCode?: string;
     userPermissions?: Record<string, string[]>;
     scope?: string;
     fromDate?: string;
@@ -1994,7 +2063,23 @@ export const crmService = {
         (r) => exportRoleUpper === r || exportRoleCompact === r.replace(/_/g, '') || exportRoleUpper.includes(r),
       );
 
-    if (!isAdmin && query.userEmployeeId) {
+    let isExportHubPartnerAdmin = false;
+    if (!isAdmin && (query.userEmployeeId || query.userId || query.userEmail)) {
+      try {
+        const { hubAdminsService } = await import('../hub/hub-admins.service');
+        const hubProfiles = await hubAdminsService.getHubAdminProfilesForUser({
+          id: query.userId,
+          employeeId: query.userEmployeeId,
+          email: query.userEmail,
+          employeeCode: query.userEmployeeCode,
+          role: exportRawRole,
+          companyAdminGranted: query.companyAdminGranted === true,
+        });
+        isExportHubPartnerAdmin = hubProfiles.length > 0;
+      } catch (_) {}
+    }
+
+    if (!isAdmin && !isExportHubPartnerAdmin && query.userEmployeeId) {
       const visibilityBlock = {
         OR: [
           { telecallerId: query.userEmployeeId },
@@ -2320,6 +2405,9 @@ export const crmService = {
       custom.countryCode = norm.countryCode;
     }
 
+    const finalHubPartnerId = (dto as any).hubPartnerId || custom.hubPartnerId || null;
+    const visitorLogId = String((dto as any).visitorLogId || custom.visitorLogId || '').trim() || null;
+
     const newLead = await prisma.crmLead.create({
       data: {
         scope,
@@ -2330,6 +2418,7 @@ export const crmService = {
         customFields: custom,
         leadSource: finalSource,
         channelPartnerName: finalCpName,
+        hubPartnerId: finalHubPartnerId,
         referenceType: finalRefType,
         referenceName: finalRefName,
         assignedToId: dto.assignedToId || null,
@@ -2351,6 +2440,15 @@ export const crmService = {
         },
       },
     });
+
+    if (visitorLogId) {
+      await (prisma as any).visitorLog
+        .update({
+          where: { id: visitorLogId },
+          data: { crmLeadId: newLead.id },
+        })
+        .catch(() => {});
+    }
 
     // WhatsApp Automation: Auto-welcome message with brochure on manual lead creation
     whatsappService
@@ -2382,6 +2480,55 @@ export const crmService = {
    * Force-allocate MANUAL leads to whoever added them — even if currently
    * assigned to someone else (e.g. Harsh created → was on Apeksha → back to Harsh).
    */
+  async searchVisitorDeskMatches(query: string) {
+    const q = String(query || '').trim();
+    if (q.length < 2) return [];
+    const digits = q.replace(/\D/g, '');
+    const phoneQuery = digits.length >= 7 ? digits.slice(-10) : (digits.length >= 3 ? digits : '');
+
+    const orFilters: any[] = [
+      { visitorName: { contains: q, mode: 'insensitive' } },
+      { clientName: { contains: q, mode: 'insensitive' } },
+      { companyName: { contains: q, mode: 'insensitive' } },
+      { referredByCpName: { contains: q, mode: 'insensitive' } },
+    ];
+    if (phoneQuery) {
+      orFilters.push({ phoneNumber: { contains: phoneQuery } });
+      orFilters.push({ clientPhone: { contains: phoneQuery } });
+    }
+
+    const rows = await (prisma as any).visitorLog.findMany({
+      where: {
+        isTest: false,
+        OR: orFilters,
+      },
+      orderBy: { checkInTime: 'desc' },
+      take: 12,
+      select: {
+        id: true,
+        visitorName: true,
+        phoneNumber: true,
+        email: true,
+        companyName: true,
+        clientName: true,
+        clientPhone: true,
+        visitorType: true,
+        purpose: true,
+        isSiteVisit: true,
+        siteVisitNumber: true,
+        referredByCpId: true,
+        referredByCpName: true,
+        referredByPartnerPhone: true,
+        buildingName: true,
+        remarks: true,
+        checkInTime: true,
+        status: true,
+        crmLeadId: true,
+      },
+    });
+    return rows;
+  },
+
   async backfillManualLeadSelfAllocation(): Promise<{
     scanned: number;
     updated: number;
@@ -6028,7 +6175,10 @@ export const crmService = {
         customFields: {
           ...existingCustom,
           channel_partner: targetCpName,
+          CP_Firm_Name: targetCpFirm || targetCpName,
           hub_partner_id: targetCp.id,
+          isCpTransferred: true,
+          cpTransferCount: existingCpHistory.length,
           cpHistory: existingCpHistory,
           events: existingEvents,
         },

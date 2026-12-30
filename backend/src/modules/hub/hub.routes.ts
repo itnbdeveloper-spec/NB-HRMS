@@ -308,31 +308,9 @@ hubBridgeRouter.post('/schedule-visit', async (req: Request, res: Response) => {
     if (leadId) {
       const lead = await prisma.crmLead.findUnique({
         where: { id: leadId },
-        select: { id: true, assignedToId: true, scope: true, status: true, customFields: true },
+        select: { id: true, assignedToId: true },
       });
       if (lead?.assignedToId) hostEmployeeId = lead.assignedToId;
-      if (lead) {
-        const cf = ((lead.customFields as Record<string, any>) || {});
-        const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
-        events.push({
-          type: 'SITE_VISIT_SCHEDULED',
-          summary: `Site visit scheduled by CP for ${expectedAt.toISOString()}${remarks ? ` — ${remarks}` : ''}`,
-          by: partner.contact_person_name || partner.company_or_firm_name || 'Partner',
-          at: new Date().toISOString(),
-        });
-        await prisma.crmLead.update({
-          where: { id: lead.id },
-          data: {
-            status: 'SCHEDULED_VISIT' as any,
-            scheduledVisitAt: expectedAt,
-            customFields: { ...cf, leadEventHistory: events },
-          },
-        }).catch(() => {});
-        try {
-          const { emitCrmUpdate } = await import('../collaboration/socket');
-          emitCrmUpdate({ leadId: lead.id, reason: 'cp_schedule_visit', scope: lead.scope });
-        } catch (_) {}
-      }
     }
 
     if (!hostEmployeeId) {
@@ -496,205 +474,27 @@ hubBridgeRouter.patch('/partners/:id/assign', async (req: Request, res: Response
   }
 });
 
-/** Hub app: update a CRM lead's status from NB Hub Admin. */
-hubBridgeRouter.patch('/leads/:leadId/status', async (req: Request, res: Response) => {
-  try {
-    const leadId = String(req.params.leadId || '').trim();
-    const VALID_LEAD_STATUSES = new Set([
-      'NOT_STARTED',
-      'ASSIGNED',
-      'CNR',
-      'SCHEDULED_VISIT',
-      'NOT_INTERESTED',
-      'SITE_VISIT_DONE',
-      'FOLLOW_UP',
-      'INTERESTED',
-      'PROPOSAL_SENT',
-      'BOOKING_CONFIRMED',
-      'REJECTED',
-    ]);
-    const STATUS_ALIASES: Record<string, string> = {
-      IN_PROGRESS: 'INTERESTED',
-      SITE_VISIT_SCHEDULED: 'SCHEDULED_VISIT',
-      NEGOTIATION: 'PROPOSAL_SENT',
-      LOST: 'REJECTED',
-    };
-    const rawStatus = String(req.body?.status || '').trim().toUpperCase();
-    const status = STATUS_ALIASES[rawStatus] || rawStatus;
-    const remarks = String(req.body?.remarks || '').trim();
-    const actorName = String(req.body?.actorName || 'NB Hub Admin').trim();
-    if (!leadId || !status) {
-      return res.status(400).json({ success: false, message: 'leadId and status are required' });
-    }
-    if (!VALID_LEAD_STATUSES.has(status)) {
-      return res.status(400).json({ success: false, message: `Invalid lead status: ${rawStatus}` });
-    }
-    const { prisma } = await import('../../config/prisma');
-    const { emitCrmUpdate } = await import('../collaboration/socket');
-    const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
-    if (!existing) {
-      return res.status(404).json({ success: false, message: 'Lead not found' });
-    }
-    const cf = ((existing.customFields as Record<string, any>) || {});
-    const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
-    const nowIso = new Date().toISOString();
-    events.push({
-      type: 'STATUS_CHANGE',
-      summary: `Status changed from ${existing.status} to ${status}${remarks ? ` — ${remarks}` : ''} (via NB Hub)`,
-      by: actorName,
-      at: nowIso,
-    });
-    const updated = await prisma.crmLead.update({
-      where: { id: leadId },
-      data: {
-        status: status as any,
-        ...(status === 'SITE_VISIT_DONE' ? { visitedAt: existing.visitedAt || new Date() } : {}),
-        customFields: { ...cf, leadEventHistory: events },
-      },
-    });
-    try {
-      emitCrmUpdate({ leadId, reason: 'hub_status_update', scope: existing.scope });
-    } catch (_) {}
-    res.json({ success: true, data: updated });
-  } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message || 'Failed to update lead status' });
-  }
+const HUB_LEAD_READONLY_MSG =
+  'Lead operations are disabled in NB Hub. Leads and CP leads can only be viewed in NB Hub and must be added or managed from NB CRM.';
+
+/** Hub app: lead mutations are disabled — view-only in NB Hub. */
+hubBridgeRouter.patch('/leads/:leadId/status', (_req: Request, res: Response) => {
+  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
 });
 
-/** Hub app: transfer/reassign a CRM lead to another staff member from NB Hub Admin. */
-hubBridgeRouter.post('/leads/:leadId/transfer', async (req: Request, res: Response) => {
-  try {
-    const leadId = String(req.params.leadId || '').trim();
-    const targetEmployeeId = Number(req.body?.targetEmployeeId ?? req.body?.employeeId);
-    const remarks = String(req.body?.remarks || '').trim();
-    const actorName = String(req.body?.actorName || 'NB Hub Admin').trim();
-    if (!leadId || !Number.isFinite(targetEmployeeId) || targetEmployeeId <= 0) {
-      return res.status(400).json({ success: false, message: 'leadId and valid targetEmployeeId are required' });
-    }
-    const { prisma } = await import('../../config/prisma');
-    const { emitCrmUpdate } = await import('../collaboration/socket');
-    const { notifyNewOrAllocatedLead } = await import('../crm/crmLeadNotify');
-    const [existing, targetEmp] = await Promise.all([
-      prisma.crmLead.findUnique({ where: { id: leadId } }),
-      prisma.employee.findUnique({
-        where: { id: targetEmployeeId },
-        select: { id: true, generalInfo: { select: { fullName: true } } },
-      }),
-    ]);
-    if (!existing) return res.status(404).json({ success: false, message: 'Lead not found' });
-    if (!targetEmp) return res.status(404).json({ success: false, message: 'Target employee not found' });
-    const targetName = targetEmp.generalInfo?.fullName || `Employee #${targetEmployeeId}`;
-    const cf = ((existing.customFields as Record<string, any>) || {});
-    const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
-    events.push({
-      type: 'TRANSFERRED',
-      summary: `Reassigned to ${targetName}${remarks ? ` — ${remarks}` : ''} (via NB Hub)`,
-      by: actorName,
-      at: new Date().toISOString(),
-    });
-    const updated = await prisma.crmLead.update({
-      where: { id: leadId },
-      data: {
-        assignedToId: targetEmployeeId,
-        telecallerId: targetEmployeeId,
-        customFields: {
-          ...cf,
-          leadEventHistory: events,
-          manualAllocation: true,
-          adminAllocated: true,
-        },
-      },
-    });
-    try {
-      emitCrmUpdate({ leadId, reason: 'hub_transfer', scope: existing.scope });
-      void notifyNewOrAllocatedLead({
-        leadId,
-        leadName: existing.name,
-        phone: existing.phone,
-        telecallerEmployeeId: targetEmployeeId,
-        scope: existing.scope,
-        reason: 'transfer',
-      });
-    } catch (_) {}
-    res.json({ success: true, data: { ...updated, assignedToName: targetName } });
-  } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message || 'Failed to transfer lead' });
-  }
+/** Hub app: lead transfer is disabled — view-only in NB Hub. */
+hubBridgeRouter.post('/leads/:leadId/transfer', (_req: Request, res: Response) => {
+  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
 });
 
-/** Hub app: add a comment on a CRM lead (allowed for Admins, CP, CA, DSA, and Member). */
-hubBridgeRouter.post('/leads/:leadId/comments', async (req: Request, res: Response) => {
-  try {
-    const leadId = String(req.params.leadId || '').trim();
-    const text = String(req.body?.comment ?? req.body?.text ?? req.body?.remarks ?? '').trim();
-    const actorName = String(req.body?.actorName || req.body?.authorName || '').trim() || 'User';
-    if (!leadId || !text) {
-      return res.status(400).json({ success: false, message: 'leadId and comment text are required' });
-    }
-    const { crmService } = await import('../crm/crm.service');
-    const result = await crmService.addLeadComment(leadId, text, { authorName: actorName });
-    res.json({ success: true, data: result.comment });
-  } catch (err: any) {
-    res.status(400).json({ success: false, message: err.message || 'Failed to add comment' });
-  }
+/** Hub app: lead comments are disabled — view-only in NB Hub. */
+hubBridgeRouter.post('/leads/:leadId/comments', (_req: Request, res: Response) => {
+  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
 });
 
-/** Hub app: add a follow-up / remark on a CRM lead from NB Hub Admin. */
-hubBridgeRouter.post('/leads/:leadId/follow-ups', async (req: Request, res: Response) => {
-  try {
-    const leadId = String(req.params.leadId || '').trim();
-    const remarks = String(req.body?.remarks || '').trim();
-    const actorName = String(req.body?.actorName || 'NB Hub Admin').trim();
-    const scheduledRaw = req.body?.scheduledDate ? String(req.body.scheduledDate) : '';
-    const scheduledDate = scheduledRaw ? new Date(scheduledRaw) : new Date();
-    const scheduledTime = String(req.body?.scheduledTime || '10:00');
-    const rawRemind = req.body?.remindBeforeMinutes;
-    const remindBeforeMinutes =
-      rawRemind === null || rawRemind === ''
-        ? null
-        : Number.isFinite(Number(rawRemind))
-          ? Math.max(0, Math.min(1440, Math.round(Number(rawRemind))))
-          : 10;
-    const status = String(req.body?.status || 'PENDING').toUpperCase();
-    if (!leadId || !remarks) {
-      return res.status(400).json({ success: false, message: 'leadId and remarks are required' });
-    }
-    const { prisma } = await import('../../config/prisma');
-    const { emitCrmUpdate } = await import('../collaboration/socket');
-    const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
-    if (!existing) return res.status(404).json({ success: false, message: 'Lead not found' });
-
-    const followUp = await prisma.crmFollowUp.create({
-      data: {
-        leadId,
-        scheduledDate: Number.isNaN(scheduledDate.getTime()) ? new Date() : scheduledDate,
-        scheduledTime,
-        remindBeforeMinutes,
-        remindedAt: null,
-        remarks: `${remarks} (via NB Hub by ${actorName})`,
-        status: status as any,
-        assignedToId: existing.assignedToId || existing.telecallerId || null,
-      },
-    });
-    const cf = ((existing.customFields as Record<string, any>) || {});
-    const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
-    events.push({
-      type: 'FOLLOW_UP',
-      summary: `Follow-up logged: ${remarks} (via NB Hub)`,
-      by: actorName,
-      at: new Date().toISOString(),
-    });
-    await prisma.crmLead.update({
-      where: { id: leadId },
-      data: { customFields: { ...cf, leadEventHistory: events } },
-    });
-    try {
-      emitCrmUpdate({ leadId, reason: 'hub_followup', scope: existing.scope });
-    } catch (_) {}
-    res.json({ success: true, data: followUp });
-  } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message || 'Failed to add follow-up' });
-  }
+/** Hub app: lead follow-ups are disabled — view-only in NB Hub. */
+hubBridgeRouter.post('/leads/:leadId/follow-ups', (_req: Request, res: Response) => {
+  return res.status(403).json({ success: false, message: HUB_LEAD_READONLY_MSG });
 });
 
 // =============================================================================
@@ -785,3 +585,369 @@ hubBridgeRouter.post(
     }
   },
 );
+
+/** Hub app: Parse uploaded Excel (.xlsx/.xls) or CSV file for bulk CP/CA/DSA/Member account creation. */
+hubBridgeRouter.post('/parse-bulk-accounts', async (req: Request, res: Response) => {
+  try {
+    const fileBase64 = String(req.body?.fileBase64 || '').trim();
+    if (!fileBase64) {
+      return res.status(400).json({ success: false, message: 'fileBase64 is required' });
+    }
+    const XLSX = await import('xlsx');
+    const cleanB64 = fileBase64.includes(',') ? fileBase64.split(',').pop()! : fileBase64;
+    const buffer = Buffer.from(cleanB64, 'base64');
+    const workbook = XLSX.read(buffer, { type: 'buffer' });
+    const firstSheetName = workbook.SheetNames[0];
+    if (!firstSheetName) {
+      return res.status(400).json({ success: false, message: 'Uploaded workbook has no sheets' });
+    }
+    const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(workbook.Sheets[firstSheetName], {
+      defval: '',
+    });
+
+    const normKey = (k: string) =>
+      k.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+    const pick = (mapped: Record<string, string>, keys: string[]) => {
+      for (const k of keys) {
+        const v = mapped[k];
+        if (v !== undefined && String(v).trim().length > 0) {
+          return String(v).trim();
+        }
+      }
+      return '';
+    };
+
+    const rows = rawRows
+      .map((r) => {
+        const mapped: Record<string, string> = {};
+        for (const [k, v] of Object.entries(r)) {
+          mapped[normKey(k)] = String(v ?? '').trim();
+        }
+        return {
+          email: pick(mapped, ['email', 'email_address', 'official_email', 'mail']),
+          contact_person_name: pick(mapped, ['contact_person_name', 'contact_person', 'contact_name', 'full_name', 'name']),
+          company_or_firm_name: pick(mapped, ['company_or_firm_name', 'firm_name', 'company_name', 'company', 'firm', 'agency_name']),
+          phone: pick(mapped, ['phone', 'mobile', 'mobile_number', 'phone_number', 'contact_no', 'contact_number']),
+          address: pick(mapped, ['address', 'office_address', 'registered_address']),
+          city: pick(mapped, ['city', 'location']),
+          pincode: pick(mapped, ['pincode', 'pin_code', 'pin', 'zip']),
+          pan: pick(mapped, ['pan', 'pan_number', 'pan_no']).toUpperCase(),
+          gstin: pick(mapped, ['gstin', 'gst', 'gstin_no', 'gst_number']).toUpperCase(),
+          rera_no: pick(mapped, ['rera_no', 'rera', 'rera_registration_no']),
+          website: pick(mapped, ['website', 'corporate_website', 'url']),
+          icai_membership_no: pick(mapped, ['icai_membership_no', 'icai_no', 'membership_no']),
+          cop_no: pick(mapped, ['cop_no', 'cop']),
+        };
+      })
+      .filter((r) => r.email || r.contact_person_name || r.company_or_firm_name || r.phone);
+
+    res.json({ success: true, data: rows });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to parse Excel/CSV file' });
+  }
+});
+
+/** Hub app: Mark bulk-created accounts as requiring first-login password reset & profile completion. */
+hubBridgeRouter.post('/bulk-onboarding-flags', async (req: Request, res: Response) => {
+  try {
+    const identifiers = Array.isArray(req.body?.identifiers)
+      ? req.body.identifiers.map((x: any) => String(x || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    if (!identifiers.length) {
+      return res.json({ success: true, count: 0 });
+    }
+    const { prisma } = await import('../../config/prisma');
+    const row = await prisma.crmSetting.findUnique({ where: { key: 'nb_hub_first_login_gate' } });
+    let map: Record<string, any> = {};
+    try {
+      if (row?.value) map = JSON.parse(row.value) || {};
+    } catch {
+      map = {};
+    }
+    const nowIso = new Date().toISOString();
+    for (const id of identifiers) {
+      map[id] = { mustResetPassword: true, createdAt: nowIso };
+    }
+    await prisma.crmSetting.upsert({
+      where: { key: 'nb_hub_first_login_gate' },
+      update: { value: JSON.stringify(map), updatedBy: 'NB_HUB_BULK_IMPORT' },
+      create: {
+        key: 'nb_hub_first_login_gate',
+        value: JSON.stringify(map),
+        description: 'Tracks NB Hub bulk-created accounts that must reset password & complete profile on first login',
+        updatedBy: 'NB_HUB_BULK_IMPORT',
+      },
+    });
+    res.json({ success: true, count: identifiers.length });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to store first-login flags' });
+  }
+});
+
+/** Hub app: Check if a user must reset password & complete profile on first login. */
+hubBridgeRouter.get('/onboarding-gate/:identifier', async (req: Request, res: Response) => {
+  try {
+    const raw = Array.isArray(req.params.identifier) ? req.params.identifier[0] : req.params.identifier;
+    const id = String(raw || '').trim().toLowerCase();
+    if (!id) return res.json({ success: true, mustResetPassword: false });
+    const { prisma } = await import('../../config/prisma');
+    const row = await prisma.crmSetting.findUnique({ where: { key: 'nb_hub_first_login_gate' } });
+    if (!row?.value) return res.json({ success: true, mustResetPassword: false });
+    const map = JSON.parse(row.value) || {};
+    const entry = map[id];
+    res.json({ success: true, mustResetPassword: Boolean(entry?.mustResetPassword) });
+  } catch {
+    res.json({ success: true, mustResetPassword: false });
+  }
+});
+
+/** Hub app: Clear first-login gate after user resets password and completes pending profile fields. */
+hubBridgeRouter.post('/complete-first-login', async (req: Request, res: Response) => {
+  try {
+    const identifiers = Array.isArray(req.body?.identifiers)
+      ? req.body.identifiers.map((x: any) => String(x || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    if (!identifiers.length) return res.json({ success: true });
+    const { prisma } = await import('../../config/prisma');
+    const row = await prisma.crmSetting.findUnique({ where: { key: 'nb_hub_first_login_gate' } });
+    if (!row?.value) return res.json({ success: true });
+    let map: Record<string, any> = {};
+    try {
+      map = JSON.parse(row.value) || {};
+    } catch {
+      map = {};
+    }
+    for (const id of identifiers) {
+      delete map[id];
+    }
+    await prisma.crmSetting.update({
+      where: { key: 'nb_hub_first_login_gate' },
+      data: { value: JSON.stringify(map), updatedBy: 'NB_HUB_USER_COMPLETED' },
+    });
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to clear first-login gate' });
+  }
+});
+
+/** Hub app: Fetch support chat threads (for a specific partner/member OR scoped to an Admin's allowed profiles). */
+hubBridgeRouter.get('/support/threads', async (req: Request, res: Response) => {
+  try {
+    const partnerId = String(req.query?.partnerId || '').trim();
+    const identifier = String(req.query?.identifier || '').trim().toLowerCase();
+    const adminCode = String(req.query?.adminCode || '').trim();
+    const rawProfiles = String(req.query?.profiles || '').trim();
+
+    const { prisma } = await import('../../config/prisma');
+    const row = await prisma.crmSetting.findUnique({ where: { key: 'nb_hub_support_threads' } });
+    let threads: any[] = [];
+    try {
+      if (row?.value) threads = JSON.parse(row.value) || [];
+    } catch {
+      threads = [];
+    }
+
+    if (partnerId || identifier) {
+      const match = threads.find(
+        (t) =>
+          (partnerId && String(t.partnerId || '').trim() === partnerId) ||
+          (identifier && String(t.partnerEmail || '').trim().toLowerCase() === identifier),
+      );
+      return res.json({ success: true, data: match ? [match] : [] });
+    }
+
+    let allowedProfiles: string[] = [];
+    if (adminCode) {
+      const { hubAdminsService } = await import('./hub-admins.service');
+      const resolved = await hubAdminsService.resolveHubAdminByIdentifier(adminCode);
+      allowedProfiles = resolved?.profiles || [];
+    } else if (rawProfiles) {
+      allowedProfiles = rawProfiles
+        .split(',')
+        .map((p) => p.trim().toUpperCase())
+        .filter(Boolean);
+    }
+    const filtered = allowedProfiles.length > 0
+      ? threads.filter((t) => allowedProfiles.includes(String(t.partnerRole || 'CP').toUpperCase()))
+      : threads;
+    filtered.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    res.json({ success: true, data: filtered });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to load support threads' });
+  }
+});
+
+/** Hub app: Send a support message (partner -> auto-reply + notify profile admins; admin -> notify partner). */
+hubBridgeRouter.post('/support/messages', async (req: Request, res: Response) => {
+  try {
+    const partnerId = String(req.body?.partnerId || '').trim();
+    const partnerEmail = String(req.body?.partnerEmail || '').trim().toLowerCase();
+    const partnerName = String(req.body?.partnerName || 'Partner').trim();
+    const partnerRole = String(req.body?.partnerRole || 'CP').trim().toUpperCase();
+    const partnerPhone = String(req.body?.partnerPhone || '').trim();
+    const senderType = String(req.body?.senderType || 'PARTNER').trim().toUpperCase();
+    const senderName = String(req.body?.senderName || partnerName).trim();
+    const message = String(req.body?.message || '').trim();
+
+    if ((!partnerId && !partnerEmail) || !message) {
+      return res.status(400).json({ success: false, message: 'partnerId/partnerEmail and message are required' });
+    }
+
+    const { prisma } = await import('../../config/prisma');
+    const row = await prisma.crmSetting.findUnique({ where: { key: 'nb_hub_support_threads' } });
+    let threads: any[] = [];
+    try {
+      if (row?.value) threads = JSON.parse(row.value) || [];
+    } catch {
+      threads = [];
+    }
+
+    let thread = threads.find(
+      (t) =>
+        (partnerId && String(t.partnerId || '').trim() === partnerId) ||
+        (partnerEmail && String(t.partnerEmail || '').trim().toLowerCase() === partnerEmail),
+    );
+    const nowIso = new Date().toISOString();
+    if (!thread) {
+      thread = {
+        id: `sup_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        partnerId: partnerId || partnerEmail,
+        partnerName,
+        partnerRole,
+        partnerEmail,
+        partnerPhone,
+        unreadByAdmin: 0,
+        unreadByPartner: 0,
+        updatedAt: nowIso,
+        messages: [],
+      };
+      threads.push(thread);
+    } else {
+      if (partnerName) thread.partnerName = partnerName;
+      if (partnerRole) thread.partnerRole = partnerRole;
+      if (partnerPhone) thread.partnerPhone = partnerPhone;
+    }
+
+    thread.messages.push({
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      senderType,
+      senderName,
+      message,
+      createdAt: nowIso,
+    });
+    thread.updatedAt = nowIso;
+
+    if (senderType === 'PARTNER') {
+      thread.unreadByAdmin = Number(thread.unreadByAdmin || 0) + 1;
+      const prevMsgs = thread.messages;
+      const prevBeforeThis = prevMsgs.length >= 2 ? prevMsgs[prevMsgs.length - 2] : null;
+      if (!prevBeforeThis || prevBeforeThis.senderType !== 'SYSTEM') {
+        thread.messages.push({
+          id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          senderType: 'SYSTEM',
+          senderName: 'NB Hub Support',
+          message: 'Thank you for contacting NB Hub Support. We have received your message and our team will contact you soon.',
+          createdAt: new Date(Date.now() + 1).toISOString(),
+        });
+      }
+
+      // Notify all Admins responsible for this partnerRole
+      try {
+        const { hubAdminsService } = await import('./hub-admins.service');
+        const { admins } = await hubAdminsService.list();
+        const matchingAdmins = admins.filter(
+          (a: any) => a.isActive && Array.isArray(a.profiles) && a.profiles.includes(partnerRole),
+        );
+        const directUserIds = matchingAdmins
+          .map((a: any) => String(a.userId || '').trim())
+          .filter(Boolean);
+        const targetCodes = matchingAdmins
+          .map((a: any) => String(a.employeeCode || '').trim())
+          .filter(Boolean);
+        let empUserIds: string[] = [];
+        if (targetCodes.length > 0) {
+          const infos = await prisma.employeeGeneralInfo.findMany({
+            where: { employeeCode: { in: targetCodes } },
+            select: { employeeId: true },
+          });
+          const empIds = infos.map((i) => i.employeeId).filter((id) => Number.isFinite(id));
+          if (empIds.length > 0) {
+            const employees = await prisma.employee.findMany({
+              where: { id: { in: empIds } },
+              select: { userId: true },
+            });
+            empUserIds = employees.map((e) => e.userId).filter((u): u is string => Boolean(u));
+          }
+        }
+        const userIds = [...new Set([...directUserIds, ...empUserIds])];
+        if (userIds.length > 0) {
+          await prisma.userNotification.createMany({
+            data: userIds.map((uid) => ({
+              userId: uid,
+              title: `NB Hub Support (${partnerRole}): ${partnerName}`,
+              body: message.length > 120 ? `${message.slice(0, 117)}...` : message,
+              kind: 'support',
+              path: '/crm/hub',
+            })),
+          });
+          try {
+            const { getIo } = await import('../collaboration/socket');
+            const io = getIo();
+            if (io) {
+              for (const uid of userIds) {
+                io.to(`user:${uid}`).emit('push_notify', {
+                  title: `NB Hub Support (${partnerRole}): ${partnerName}`,
+                  body: message,
+                });
+              }
+            }
+          } catch {}
+        }
+      } catch {}
+    } else if (senderType === 'ADMIN') {
+      thread.unreadByAdmin = 0;
+      thread.unreadByPartner = Number(thread.unreadByPartner || 0) + 1;
+    }
+
+    await prisma.crmSetting.upsert({
+      where: { key: 'nb_hub_support_threads' },
+      update: { value: JSON.stringify(threads), updatedBy: senderName },
+      create: {
+        key: 'nb_hub_support_threads',
+        value: JSON.stringify(threads),
+        description: 'NB Hub support chat threads per partner/member',
+        updatedBy: senderName,
+      },
+    });
+
+    res.json({ success: true, data: thread });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to send support message' });
+  }
+});
+
+/** Hub app: Mark a support thread as read for PARTNER or ADMIN. */
+hubBridgeRouter.post('/support/read', async (req: Request, res: Response) => {
+  try {
+    const threadId = String(req.body?.threadId || '').trim();
+    const readerType = String(req.body?.readerType || 'PARTNER').trim().toUpperCase();
+    if (!threadId) return res.json({ success: true });
+    const { prisma } = await import('../../config/prisma');
+    const row = await prisma.crmSetting.findUnique({ where: { key: 'nb_hub_support_threads' } });
+    if (!row?.value) return res.json({ success: true });
+    const threads = JSON.parse(row.value) || [];
+    const thread = threads.find((t: any) => t.id === threadId);
+    if (thread) {
+      if (readerType === 'ADMIN') thread.unreadByAdmin = 0;
+      else thread.unreadByPartner = 0;
+      await prisma.crmSetting.update({
+        where: { key: 'nb_hub_support_threads' },
+        data: { value: JSON.stringify(threads), updatedBy: readerType },
+      });
+    }
+    res.json({ success: true });
+  } catch {
+    res.json({ success: true });
+  }
+});

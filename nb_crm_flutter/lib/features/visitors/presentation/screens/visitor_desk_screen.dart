@@ -160,6 +160,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   final _partnerPhoneCtrl = TextEditingController();
   final _membersCountCtrl = TextEditingController(text: '1');
   final _memberNamesCtrl = TextEditingController();
+  final _siteVisitNumberCtrl = TextEditingController(text: '1');
+  bool _isSiteVisit = false;
 
   String _selectedVisitorType = 'VISITOR';
   String _selectedPurpose = 'BUSINESS_MEETING';
@@ -336,6 +338,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _partnerPhoneCtrl.dispose();
     _membersCountCtrl.dispose();
     _memberNamesCtrl.dispose();
+    _siteVisitNumberCtrl.dispose();
     super.dispose();
   }
 
@@ -738,10 +741,17 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   void _autofillFromProfile(ReturningVisitorProfile p) {
-    _nameCtrl.text = p.visitorName;
+    if (p.visitorName.trim().isNotEmpty) _nameCtrl.text = p.visitorName;
+    if (_phoneCtrl.text.trim().isEmpty && p.phoneNumber.trim().isNotEmpty) {
+      final digits = p.phoneNumber.replaceAll(RegExp(r'\D'), '');
+      _phoneCtrl.text = digits.length >= 10 ? digits.substring(digits.length - 10) : digits;
+    }
     if (p.companyName != null) _companyCtrl.text = p.companyName!;
+    if (p.clientName != null && p.clientName!.isNotEmpty) _clientCtrl.text = p.clientName!;
+    if (p.clientPhone != null && p.clientPhone!.isNotEmpty) _clientPhoneCtrl.text = p.clientPhone!;
     if (p.email != null) _emailCtrl.text = p.email!;
     if (p.govIdNumber != null) _idNumberCtrl.text = p.govIdNumber!;
+    _siteVisitNumberCtrl.text = '${p.nextSiteVisitNumber}';
     setState(() {
       final type = p.isVisitorCp
           ? 'VISITOR_CP'
@@ -841,6 +851,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           'customVisitorTypeText': _customOtherCtrl.text.trim(),
         if (_remarksCtrl.text.trim().isNotEmpty) 'remarks': _remarksCtrl.text.trim(),
         'purpose': _selectedPurpose,
+        'isSiteVisit': _isSiteVisit,
+        if (_isSiteVisit)
+          'siteVisitNumber': int.tryParse(_siteVisitNumberCtrl.text.trim()) ??
+              (_returningProfile?.nextSiteVisitNumber ?? 1),
         'hostEmployeeId': toMeetEmp.employeeId,
         if (_activeWorkflow.requiresAssignedStaff || _isCpCustomerType) ...{
           'assignedToEmployeeId': toMeetEmp.employeeId,
@@ -859,12 +873,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   isNewCpWalkIn ||
                   _selectedVisitorType.toUpperCase().startsWith('VISITOR_')),
         },
+        if (_cpCustomerMatch?.leadId != null || _returningProfile?.crmLeadId != null)
+          'crmLeadId': _cpCustomerMatch?.leadId ?? _returningProfile?.crmLeadId,
         if (_isCpCustomerType) ...{
           'referredByCpId': _referredByCp?.id,
           'referredByCpName': _referredByCp?.displayName,
           if (_referredByCp == null && _partnerPhoneCtrl.text.trim().isNotEmpty)
             'referredByPartnerPhone': _partnerPhoneCtrl.text.trim(),
-          'crmLeadId': _cpCustomerMatch?.leadId ?? _returningProfile?.crmLeadId,
           if (_cpCustomerMatch != null) 'cpMatchScore': _cpCustomerMatch!.score,
         },
       };
@@ -898,7 +913,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _partnerPhoneCtrl.clear();
     _membersCountCtrl.text = '1';
     _memberNamesCtrl.clear();
+    _siteVisitNumberCtrl.text = '1';
     setState(() {
+      _isSiteVisit = false;
       _returningProfile = null;
       _declaredAssets.clear();
       _selectedHost = null;
@@ -920,18 +937,203 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       _showToast(kVisitorBuildingRequiredMessage, isError: true);
       return;
     }
-    try {
-      await _visitorRepo.checkInExpected(
-        visitor.id,
-        buildingId: _selectedBuilding?.id,
-        buildingName: _selectedBuilding?.name,
-      );
-      if (!mounted) return;
+
+    bool isSiteVisit = visitor.isSiteVisit ||
+        visitor.visitorType.toUpperCase().contains('CP') ||
+        visitor.crmLeadId != null;
+    final initialSvNum = (visitor.siteVisitNumber != null && visitor.siteVisitNumber! > 0)
+        ? visitor.siteVisitNumber!
+        : 1;
+    final svNumCtrl = TextEditingController(text: initialSvNum.toString());
+    final purposeCtrl = TextEditingController(
+      text: visitor.purpose.trim().isNotEmpty ? visitor.purpose.trim() : 'Site Visit',
+    );
+    final remarksCtrl = TextEditingController(text: visitor.remarks ?? '');
+    int? selectedHostId = visitor.hostEmployeeId > 0 ? visitor.hostEmployeeId : null;
+    bool saving = false;
+    String? errorMsg;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlg) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.fact_check_rounded, color: Color(0xFF059669)),
+              SizedBox(width: 8),
+              Expanded(child: Text('Confirm Check-In Details')),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          visitor.visitorName,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if (visitor.phoneNumber.isNotEmpty) visitor.phoneNumber,
+                            if ((visitor.companyName ?? '').isNotEmpty) visitor.companyName!,
+                          ].join(' • '),
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: isSiteVisit,
+                    title: const Text('Site Visit', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                    subtitle: const Text('Check if visitor has come for a property / site visit', style: TextStyle(fontSize: 11.5)),
+                    onChanged: saving ? null : (v) => setDlg(() => isSiteVisit = v ?? false),
+                  ),
+                  if (isSiteVisit) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: svNumCtrl,
+                      enabled: !saving,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Site Visit Number *',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: purposeCtrl,
+                    enabled: !saving,
+                    decoration: const InputDecoration(
+                      labelText: 'Purpose of Visit *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (_employees.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      initialValue: _employees.any((e) => e.employeeId == selectedHostId) ? selectedHostId : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Host / To Meet *',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: _employees
+                          .where((e) => e.employeeId != null)
+                          .map((e) => DropdownMenuItem<int>(
+                                value: e.employeeId,
+                                child: Text(e.fullName, overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: saving ? null : (v) => setDlg(() => selectedHostId = v),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: remarksCtrl,
+                    enabled: !saving,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Remarks',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (errorMsg != null) ...[
+                    const SizedBox(height: 8),
+                    Text(errorMsg!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dlgCtx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final purpose = purposeCtrl.text.trim();
+                      final svNum = int.tryParse(svNumCtrl.text.trim());
+                      if (purpose.isEmpty) {
+                        setDlg(() => errorMsg = 'Purpose of visit is required.');
+                        return;
+                      }
+                      if (isSiteVisit && (svNum == null || svNum < 1)) {
+                        setDlg(() => errorMsg = 'Valid Site Visit Number is required.');
+                        return;
+                      }
+                      if (_employees.isNotEmpty && selectedHostId == null) {
+                        setDlg(() => errorMsg = 'Please select Host / To Meet.');
+                        return;
+                      }
+                      setDlg(() {
+                        saving = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        final hostName = _employees
+                            .where((e) => e.employeeId == selectedHostId)
+                            .map((e) => e.fullName)
+                            .firstOrNull;
+                        await _visitorRepo.checkInExpected(
+                          visitor.id,
+                          buildingId: _selectedBuilding?.id,
+                          buildingName: _selectedBuilding?.name,
+                          isSiteVisit: isSiteVisit,
+                          siteVisitNumber: isSiteVisit ? svNum : null,
+                          purpose: purpose,
+                          hostEmployeeId: selectedHostId,
+                          hostName: hostName,
+                          remarks: remarksCtrl.text.trim(),
+                        );
+                        if (dlgCtx.mounted) Navigator.pop(dlgCtx, true);
+                      } catch (e) {
+                        setDlg(() {
+                          saving = false;
+                          errorMsg = 'Check-in failed: $e';
+                        });
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.check_circle_outline_rounded, size: 16),
+              label: const Text('Confirm Check-In'),
+            ),
+          ],
+        ),
+      ),
+    );
+    svNumCtrl.dispose();
+    purposeCtrl.dispose();
+    remarksCtrl.dispose();
+
+    if (confirmed == true && mounted) {
       _showToast('${visitor.visitorName} checked in');
       await _refreshData(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      _showToast('Check-in failed: $e', isError: true);
     }
   }
 
@@ -1003,27 +1205,27 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
   bool get _canPreRegister {
     final a = _authPerms();
-    return Permissions.canDeskPreRegister(a.perms, a.role);
+    return _deskScope.isAdmin || Permissions.canDeskPreRegister(a.perms, a.role);
   }
 
   bool get _canCheckIn {
     final a = _authPerms();
-    return Permissions.canDeskCheckIn(a.perms, a.role);
+    return _deskScope.isAdmin || Permissions.canDeskCheckIn(a.perms, a.role);
   }
 
   bool get _canManage {
     final a = _authPerms();
-    return Permissions.canDeskManage(a.perms, a.role);
+    return _deskScope.isAdmin || Permissions.canDeskManage(a.perms, a.role);
   }
 
   bool get _canCourier {
     final a = _authPerms();
-    return Permissions.canDeskCourier(a.perms, a.role);
+    return _deskScope.isAdmin || Permissions.canDeskCourier(a.perms, a.role);
   }
 
   bool get _canCpTransfer {
     final a = _authPerms();
-    return Permissions.canDeskCpTransfer(a.perms, a.role);
+    return _deskScope.isAdmin || Permissions.canDeskCpTransfer(a.perms, a.role);
   }
 
   void _openWorkflowsSheet() {
@@ -1878,7 +2080,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
-                                  '${_returningProfile!.totalVisits} Visits',
+                                  _returningProfile!.lastSiteVisitNumber > 0
+                                      ? '${_returningProfile!.totalVisits} Visits · Site Visit #${_returningProfile!.lastSiteVisitNumber}'
+                                      : '${_returningProfile!.totalVisits} Visits',
                                   style: GoogleFonts.inter(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
@@ -2209,9 +2413,109 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
                     decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
                     onChanged: (v) {
-                      setState(() => _selectedPurpose = v);
+                      setState(() {
+                        _selectedPurpose = v;
+                        if (v.toUpperCase() == 'SITE_VISIT') {
+                          _isSiteVisit = true;
+                          if (_returningProfile != null) {
+                            _siteVisitNumberCtrl.text = '${_returningProfile!.nextSiteVisitNumber}';
+                          }
+                        }
+                      });
                     },
                   ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _isSiteVisit ? p.gold.withValues(alpha: 0.1) : p.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _isSiteVisit ? p.gold.withValues(alpha: 0.5) : p.border,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Checkbox(
+                              value: _isSiteVisit,
+                              activeColor: p.gold,
+                              checkColor: p.onGold,
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (val) {
+                                final checked = val == true;
+                                setState(() {
+                                  _isSiteVisit = checked;
+                                  if (checked && _returningProfile != null) {
+                                    _siteVisitNumberCtrl.text =
+                                        '${_returningProfile!.nextSiteVisitNumber}';
+                                  } else if (checked && _siteVisitNumberCtrl.text.trim().isEmpty) {
+                                    _siteVisitNumberCtrl.text = '1';
+                                  }
+                                });
+                              },
+                            ),
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () {
+                                  final checked = !_isSiteVisit;
+                                  setState(() {
+                                    _isSiteVisit = checked;
+                                    if (checked && _returningProfile != null) {
+                                      _siteVisitNumberCtrl.text =
+                                          '${_returningProfile!.nextSiteVisitNumber}';
+                                    }
+                                  });
+                                },
+                                child: Text(
+                                  'Mark as Site Visit Entry',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (_isSiteVisit)
+                              SizedBox(
+                                width: 96,
+                                child: TextFormField(
+                                  controller: _siteVisitNumberCtrl,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(3),
+                                  ],
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    labelText: 'Visit #',
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (_isSiteVisit && (_returningProfile?.lastSiteVisitNumber ?? 0) > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 12, top: 2),
+                            child: Text(
+                              'Returning customer · auto-incremented from #${_returningProfile!.lastSiteVisitNumber} (editable)',
+                              style: GoogleFonts.inter(fontSize: 11, color: p.gold),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Text('REMARKS (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                   const SizedBox(height: 6),
                   TextFormField(
@@ -2810,6 +3114,25 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 ),
             ],
           ),
+          if (visitor.isSiteVisit) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: p.gold.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: p.gold.withValues(alpha: 0.45)),
+              ),
+              child: Text(
+                'Site Visit #${visitor.siteVisitNumber ?? 1}',
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: p.gold,
+                ),
+              ),
+            ),
+          ],
           if (visitor.comments.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
@@ -3149,6 +3472,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     final phoneCtrl = TextEditingController();
     final companyCtrl = TextEditingController();
     final clientCtrl = TextEditingController();
+    final siteVisitNumCtrl = TextEditingController(text: '1');
+    bool isSiteVisit = false;
+    ReturningVisitorProfile? returningMatch;
+    Timer? dlgLookupDebounce;
     String visitorType = 'CLIENT';
     String purpose = 'BUSINESS_MEETING';
     EmployeeNameOption? host = _selectedHost;
@@ -3167,6 +3494,25 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 upperType == 'DSA' ||
                 upperType == 'VISITOR_CP' ||
                 upperType == 'CP';
+            void scheduleDlgLookup() {
+              dlgLookupDebounce?.cancel();
+              final ph = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+              final nm = nameCtrl.text.trim();
+              if (ph.length < 10 && nm.length < 3) return;
+              dlgLookupDebounce = Timer(const Duration(milliseconds: 400), () async {
+                final match = await _visitorRepo.lookupVisitorOrCp(
+                  phoneNumber: ph.length >= 10 ? ph : null,
+                  visitorName: nm.length >= 3 ? nm : null,
+                );
+                if (!ctx.mounted) return;
+                setDlgState(() {
+                  returningMatch = match;
+                  if (match != null && isSiteVisit) {
+                    siteVisitNumCtrl.text = '${match.nextSiteVisitNumber}';
+                  }
+                });
+              });
+            }
             return AlertDialog(
               backgroundColor: p.card,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)),
@@ -3201,12 +3547,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       ],
                       Text('VISITOR NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                       const SizedBox(height: 6),
-                      TextField(controller: nameCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Full Name', prefixIcon: Icons.person_rounded)),
+                      TextField(
+                        controller: nameCtrl,
+                        onChanged: (_) => scheduleDlgLookup(),
+                        style: GoogleFonts.inter(color: p.textPrimary),
+                        decoration: _inputDecoration(p, hint: 'Full Name', prefixIcon: Icons.person_rounded),
+                      ),
                       const SizedBox(height: 12),
                       Text('WHATSAPP MOBILE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                       const SizedBox(height: 6),
                       TextField(
                         controller: phoneCtrl,
+                        onChanged: (_) => scheduleDlgLookup(),
                         keyboardType: TextInputType.phone,
                         inputFormatters: [
                           FilteringTextInputFormatter.digitsOnly,
@@ -3303,7 +3655,115 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         iconColor: p.gold,
                         textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
                         decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
-                        onChanged: (v) => setDlgState(() => purpose = v),
+                        onChanged: (v) => setDlgState(() {
+                          purpose = v;
+                          if (v.toUpperCase() == 'SITE_VISIT') {
+                            isSiteVisit = true;
+                            if (returningMatch != null) {
+                              siteVisitNumCtrl.text = '${returningMatch!.nextSiteVisitNumber}';
+                            }
+                          }
+                        }),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: isSiteVisit ? p.gold.withValues(alpha: 0.1) : p.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSiteVisit ? p.gold.withValues(alpha: 0.5) : p.border,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Checkbox(
+                                  value: isSiteVisit,
+                                  activeColor: p.gold,
+                                  checkColor: p.onGold,
+                                  visualDensity: VisualDensity.compact,
+                                  onChanged: (val) {
+                                    final checked = val == true;
+                                    setDlgState(() {
+                                      isSiteVisit = checked;
+                                      if (checked && returningMatch != null) {
+                                        siteVisitNumCtrl.text =
+                                            '${returningMatch!.nextSiteVisitNumber}';
+                                      }
+                                    });
+                                  },
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    'Mark as Site Visit',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (isSiteVisit)
+                                  SizedBox(
+                                    width: 90,
+                                    child: TextFormField(
+                                      controller: siteVisitNumCtrl,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(3),
+                                      ],
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText: 'Visit #',
+                                        isDense: true,
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (returningMatch != null)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 10, bottom: 4),
+                                child: Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Returning: ${returningMatch!.visitorName} (${returningMatch!.totalVisits} visits)',
+                                      style: GoogleFonts.inter(fontSize: 11, color: p.gold, fontWeight: FontWeight.w600),
+                                    ),
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () {
+                                        final rm = returningMatch!;
+                                        setDlgState(() {
+                                          if (rm.visitorName.isNotEmpty) nameCtrl.text = rm.visitorName;
+                                          if (rm.companyName != null) companyCtrl.text = rm.companyName!;
+                                          if (rm.clientName != null) clientCtrl.text = rm.clientName!;
+                                          siteVisitNumCtrl.text = '${rm.nextSiteVisitNumber}';
+                                        });
+                                      },
+                                      child: const Text('Autofill', style: TextStyle(fontSize: 11)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                       Text('TO MEET *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
@@ -3375,6 +3835,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               'clientName': clientCtrl.text.trim().isNotEmpty ? clientCtrl.text.trim() : null,
                               'visitorType': visitorType,
                               'purpose': purpose,
+                              'isSiteVisit': isSiteVisit,
+                              if (isSiteVisit)
+                                'siteVisitNumber': int.tryParse(siteVisitNumCtrl.text.trim()) ??
+                                    (returningMatch?.nextSiteVisitNumber ?? 1),
                               'hostEmployeeId': host!.employeeId,
                               'buildingId': _selectedBuilding?.id,
                               'buildingName': _selectedBuilding?.name,
@@ -3407,10 +3871,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         ),
       );
     } finally {
+      dlgLookupDebounce?.cancel();
       nameCtrl.dispose();
       phoneCtrl.dispose();
       companyCtrl.dispose();
       clientCtrl.dispose();
+      siteVisitNumCtrl.dispose();
     }
   }
 

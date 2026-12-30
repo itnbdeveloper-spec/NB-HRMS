@@ -73,6 +73,7 @@ import '../../features/recruitment/presentation/screens/recruitment_hub_screen.d
 import '../../features/recruitment/presentation/screens/candidate_detail_screen.dart';
 import '../../features/repository/presentation/screens/repository_hub_screen.dart';
 import '../../features/attendance/presentation/screens/attendance_screen.dart';
+import '../../features/attendance/presentation/screens/widget_punch_screen.dart';
 import '../../features/attendance/presentation/screens/admin_attendance_screen.dart';
 import '../../features/attendance/presentation/screens/admin_attendance_report_screen.dart';
 import '../../features/attendance/presentation/screens/admin_employee_attendance_history_screen.dart';
@@ -155,7 +156,6 @@ import '../../features/crm/presentation/screens/crm_bin_screen.dart';
 import '../../features/crm/domain/crm_models.dart';
 import '../../features/crm/presentation/screens/crm_lead_mine_screen.dart';
 import '../../features/crm/presentation/screens/crm_lead_detail_screen.dart';
-import '../../features/crm/presentation/screens/crm_visitor_desk_screen.dart';
 import '../../features/crm/presentation/screens/crm_sales_screen.dart';
 import '../../features/crm/presentation/screens/crm_virtual_building_screen.dart';
 import '../../features/crm/presentation/screens/crm_partners_screen.dart';
@@ -193,6 +193,12 @@ GoRouter createAppRouter(AuthBloc authBloc) {
         return path;
       }
     }
+    if (!kIsWeb) {
+      final defaultRoute = WidgetsBinding.instance.platformDispatcher.defaultRouteName;
+      if (defaultRoute == '/widget-punch') {
+        return '/widget-punch';
+      }
+    }
     return '/login';
   }
 
@@ -207,6 +213,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
       assert(routerRevision >= 1);
       final auth = authBloc.state;
       final loc = state.matchedLocation;
+
+      if (loc == '/widget-punch' || state.uri.path == '/widget-punch') {
+        return null;
+      }
 
       if (auth.status == AuthStatus.unknown) {
         // Hold current location while restoring session — do not bounce to login.
@@ -502,6 +512,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
+        path: '/widget-punch',
+        builder: (context, state) => const WidgetPunchScreen(),
+      ),
+      GoRoute(
         path: '/forgot-password',
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
@@ -745,13 +759,7 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           ),
           GoRoute(
             path: '/crm/visitor-desk',
-            redirect: (context, state) {
-              if (CrmRepository.crmScopeNotifier.value == 'NB_FINSERVE') {
-                return '/crm/pre-sales';
-              }
-              return null;
-            },
-            builder: (context, state) => const CrmVisitorDeskScreen(),
+            redirect: (context, state) => '/crm/pre-sales',
           ),
           GoRoute(
             path: '/frontdesk/visitors',

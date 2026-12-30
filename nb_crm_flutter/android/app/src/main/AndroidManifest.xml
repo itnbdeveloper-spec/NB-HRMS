@@ -53,6 +53,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Transparent overlay activity for 1-tap Home Screen Widget Punch -->
+        <activity
+            android:name=".WidgetPunchActivity"
+            android:exported="false"
+            android:taskAffinity="com.nbdeveloper.nb_crm_flutter.widget_punch"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/WidgetPunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

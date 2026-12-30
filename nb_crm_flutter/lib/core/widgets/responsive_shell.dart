@@ -655,16 +655,6 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             'Partners',
             section: 'CRM',
           ),
-        if (crmScope != 'NB_FINSERVE' &&
-
-            Permissions.canReadCrmVisitorDesk(auth.permissions, auth.user?.role, crmScope))
-          const _Destination(
-            '/crm/visitor-desk',
-            Icons.meeting_room_outlined,
-            Icons.meeting_room,
-            'Visitor desk',
-            section: 'CRM',
-          ),
         if (Permissions.canReadCrmSales(auth.permissions, auth.user?.role, crmScope))
           const _Destination(
             '/crm/sales',

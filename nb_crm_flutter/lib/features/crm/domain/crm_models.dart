@@ -438,6 +438,7 @@ class CrmLead {
   bool get isDuplicateLead => customFields['isDuplicate'] == true;
 
   bool get isTransferredLead {
+    if (customFields['isCpTransferred'] == true) return true;
     final cpHist = customFields['cpHistory'];
     if (cpHist is List && cpHist.isNotEmpty) return true;
     final events = customFields['events'];

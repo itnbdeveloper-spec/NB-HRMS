@@ -241,6 +241,9 @@ export const crmController = {
         userRole: roleName,
         companyAdminGranted: authUser?.companyAdminGranted === true,
         userEmployeeId: authUser?.employeeId,
+        userId: authUser?.id,
+        userEmail: authUser?.email,
+        userEmployeeCode: authUser?.employeeCode,
         userPermissions: authUser?.permissions,
         page: req.query.page ? parseInt(req.query.page as string, 10) : 1,
         limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 2000,
@@ -304,6 +307,9 @@ export const crmController = {
         userRole: roleName,
         companyAdminGranted: authUser?.companyAdminGranted === true,
         userEmployeeId: authUser?.employeeId,
+        userId: authUser?.id,
+        userEmail: authUser?.email,
+        userEmployeeCode: authUser?.employeeCode,
         userPermissions: authUser?.permissions,
         scope: getScope(req),
         fromDate: (req.query.fromDate || req.query.startDate) as string,
@@ -541,6 +547,16 @@ export const crmController = {
       res.json(ok(result));
     } catch (err: any) {
       res.status(400).json(fail(err.message || 'Failed to check phone duplicate'));
+    }
+  },
+
+  async searchVisitorDeskMatches(req: Request, res: Response) {
+    try {
+      const q = String(req.query.q || '');
+      const rows = await crmService.searchVisitorDeskMatches(q);
+      res.json(ok(rows));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to search Visitor Desk entries'));
     }
   },
 

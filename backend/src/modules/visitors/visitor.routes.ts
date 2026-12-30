@@ -23,10 +23,26 @@ function deskAction(req: Request): PermissionAction {
   return req.method === 'GET' || req.method === 'HEAD' ? 'READ' : 'WRITE';
 }
 
-/** Parent VISITOR_DESK, any DESK_* feature, or active Hub Partner Admin unlocks the desk router. */
+function isVisitorDeskAdmin(user: any): boolean {
+  const roleName = user?.roleName ?? user?.role;
+  return hasCompanyAdminPrivileges(roleName, user?.companyAdminGranted) || isAdminRole(roleName);
+}
+
+function resolveEffectiveSubOrg(req: Request, isAdmin: boolean): string | undefined {
+  const explicit = (req.query.subOrganization as string | undefined)?.trim();
+  if (explicit) return explicit;
+  // Admins see visitors, buildings, couriers, and stats across ALL sub-organizations.
+  if (isAdmin) return undefined;
+  return (req as any).user?.subOrganization;
+}
+
+/** Parent VISITOR_DESK, any DESK_* feature, Company/System Admin, or active Hub Partner Admin unlocks the desk router. */
 async function requireDeskAccess(req: Request, res: Response, next: NextFunction) {
+  const user = (req as any).user;
+  if (isVisitorDeskAdmin(user)) {
+    return next();
+  }
   try {
-    const user = (req as any).user;
     const profiles = await hubAdminsService.getHubAdminProfilesForUser(user);
     if (profiles.length > 0) {
       (req as any).hubAdminProfiles = profiles;
@@ -37,7 +53,7 @@ async function requireDeskAccess(req: Request, res: Response, next: NextFunction
 }
 
 /**
- * Allows either standard VISITOR_DESK RBAC permission OR an active Hub Partner Admin
+ * Allows Company/System Admin, standard VISITOR_DESK RBAC permission, OR an active Hub Partner Admin
  * acting on visitor entries/leads belonging to their Hub profile(s) (CP, CA, DSA, MEMBER),
  * regardless of assignedTo / handledBy / desk assignment.
  */
@@ -45,6 +61,9 @@ function requireDeskFeatureOrHubAdmin(feature: string | string[], action: Permis
   const rbacMiddleware = requireFeatureOrParent(feature, 'VISITOR_DESK', action);
   return async (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
+    if (isVisitorDeskAdmin(user)) {
+      return next();
+    }
     let profiles: HubAdminProfile[] = (req as any).hubAdminProfiles;
     if (!Array.isArray(profiles)) {
       profiles = await hubAdminsService.getHubAdminProfilesForUser(user).catch(() => []);
@@ -257,7 +276,7 @@ visitorRouter.use(requireDeskAccess);
 
 async function resolveBuildingScope(req: Request) {
   const user = (req as any).user;
-  const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
+  const isAdmin = isVisitorDeskAdmin(user);
   const [assignment, hubAdminProfiles] = await Promise.all([
     visitorService.getOperatorAssignment(user?.id, user?.employeeId),
     hubAdminsService.getHubAdminProfilesForUser(user).catch(() => [] as HubAdminProfile[]),
@@ -307,7 +326,8 @@ visitorRouter.get(
   requireFeatureOrParent('DESK_BUILDINGS', 'VISITOR_DESK', 'READ'),
   async (req: Request, res: Response) => {
   try {
-    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
+    const isAdmin = isVisitorDeskAdmin((req as any).user);
+    const subOrg = resolveEffectiveSubOrg(req, isAdmin);
     const includeInactive = String(req.query.includeInactive || '') === 'true';
     const buildings = await visitorService.listBuildings({
       subOrganization: subOrg,
@@ -363,8 +383,8 @@ visitorRouter.get('/', async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
     const search = req.query.search as string | undefined;
-    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const scope = await resolveBuildingScope(req);
+    const subOrg = resolveEffectiveSubOrg(req, scope.isAdmin);
     if (!scope.hasDeskScope) {
       return res.json(ok([]));
     }
@@ -374,6 +394,7 @@ visitorRouter.get('/', async (req: Request, res: Response) => {
       subOrganization: subOrg,
       buildingId: scope.effectiveBuildingId,
       partnerAdminProfiles: scope.isAdmin ? undefined : scope.hubAdminProfiles,
+      limit: req.query.limit ? Number(req.query.limit) : (scope.isAdmin ? 500 : 100),
     });
     return res.json(ok(list));
   } catch (e: any) {
@@ -383,8 +404,8 @@ visitorRouter.get('/', async (req: Request, res: Response) => {
 
 visitorRouter.get('/stats', async (req: Request, res: Response) => {
   try {
-    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const scope = await resolveBuildingScope(req);
+    const subOrg = resolveEffectiveSubOrg(req, scope.isAdmin);
     if (!scope.hasDeskScope) {
       return res.json(
         ok({
@@ -697,7 +718,16 @@ visitorRouter.patch(
     const visitor = await visitorService.checkInExpected(
       paramId(req),
       req.body?.via || 'DESK',
-      { buildingId, buildingName },
+      {
+        buildingId,
+        buildingName,
+        isSiteVisit: req.body?.isSiteVisit,
+        siteVisitNumber: req.body?.siteVisitNumber,
+        purpose: req.body?.purpose,
+        hostEmployeeId: req.body?.hostEmployeeId,
+        hostName: req.body?.hostName,
+        remarks: req.body?.remarks,
+      },
     );
     return res.json(ok(visitor));
   } catch (e: any) {
@@ -812,8 +842,8 @@ visitorRouter.get(
   async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
-    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const scope = await resolveBuildingScope(req);
+    const subOrg = resolveEffectiveSubOrg(req, scope.isAdmin);
     if (!scope.hasDeskScope) {
       return res.json(ok([]));
     }

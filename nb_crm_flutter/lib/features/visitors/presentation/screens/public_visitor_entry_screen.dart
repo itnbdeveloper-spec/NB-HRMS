@@ -134,6 +134,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     {'code': 'OTHER', 'label': 'Other', 'requiresCompanyClient': 'false', 'workflowMode': 'VENDOR_OTHER', 'requiresCustomText': 'true'},
   ];
   List<Map<String, String>> _purposes = const [
+    {'code': 'SAMPLE_HOUSE', 'label': 'Sample House'},
+    {'code': 'SITE_VISIT', 'label': 'Site Visit'},
     {'code': 'BUSINESS_MEETING', 'label': 'Business Meeting'},
     {'code': 'JOB_INTERVIEW', 'label': 'Job Interview'},
     {'code': 'VENDOR_MEET', 'label': 'Vendor Discussion'},
@@ -145,6 +147,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
   Map<String, dynamic>? _selectedHost;
   String _visitorType = 'VISITOR';
   String _purpose = 'BUSINESS_MEETING';
+  bool _isSiteVisit = false;
+  final _siteVisitNumCtrl = TextEditingController(text: '1');
   Timer? _hostDebounce;
   Timer? _partnerLookupDebounce;
   Timer? _metaSyncTimer;
@@ -522,6 +526,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         'phoneNumber': phone,
         'hostEmployeeId': hostEmployeeId,
         'purpose': purpose,
+        'isSiteVisit': _isSiteVisit,
+        if (_isSiteVisit)
+          'siteVisitNumber': int.tryParse(_siteVisitNumCtrl.text.trim()) ?? 1,
         'visitorType': _visitorType,
         'buildingId': _buildingId,
         if (_activePartnerRole != null) 'partnerRole': _activePartnerRole,
@@ -556,6 +563,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         _customOtherCtrl.clear();
         _partnerPhoneCtrl.clear();
         _remarksCtrl.clear();
+        _isSiteVisit = false;
+        _siteVisitNumCtrl.text = '1';
         _selectedChannelPartner = null;
         _referredByCp = null;
         _detectedPartnerStatus = null;
@@ -1075,10 +1084,62 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         ],
         onChanged: (v) => setState(() {
           _purpose = v ?? _purposes.first['code']!;
+          if (_purpose.toUpperCase() == 'SITE_VISIT') {
+            _isSiteVisit = true;
+          }
           _error = null;
         }),
         decoration: _decoration(p, 'Select purpose'),
         dropdownColor: p.card,
+      ),
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: _isSiteVisit ? p.accent.withValues(alpha: 0.08) : p.card,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _isSiteVisit ? p.accent.withValues(alpha: 0.45) : p.border,
+          ),
+        ),
+        child: Row(
+          children: [
+            Checkbox(
+              value: _isSiteVisit,
+              visualDensity: VisualDensity.compact,
+              onChanged: (val) => setState(() {
+                _isSiteVisit = val == true;
+                if (_isSiteVisit && _siteVisitNumCtrl.text.trim().isEmpty) {
+                  _siteVisitNumCtrl.text = '1';
+                }
+              }),
+            ),
+            Expanded(
+              child: Text(
+                'Mark as Site Visit',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text),
+              ),
+            ),
+            if (_isSiteVisit)
+              SizedBox(
+                width: 88,
+                child: TextField(
+                  controller: _siteVisitNumCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.text),
+                  decoration: _decoration(p, 'Visit #').copyWith(
+                    labelText: 'Visit #',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
       const SizedBox(height: 12),
       Text('Remarks (optional)', style: _labelStyle(p)),

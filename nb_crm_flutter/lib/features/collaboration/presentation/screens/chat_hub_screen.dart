@@ -2228,7 +2228,30 @@ class _TeamsThread extends StatelessWidget {
                     ),
                   SafeArea(
                     top: false,
-                    child: Padding(
+                    child: channel.isSystemReadOnly
+                        ? Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                            decoration: BoxDecoration(
+                              color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                              border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.lock_outline_rounded, size: 15, color: muted),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    'Visitor Desk (System) · Read-only notifications. You cannot reply here.',
+                                    style: TextStyle(fontSize: 12.5, color: muted, fontWeight: FontWeight.w600),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : Padding(
                     padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,

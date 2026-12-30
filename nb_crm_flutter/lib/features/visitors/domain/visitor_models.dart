@@ -33,6 +33,8 @@ class VisitorLog {
   final String? govIdNumber;
   final String visitorType;
   final String purpose;
+  final bool isSiteVisit;
+  final int? siteVisitNumber;
   final String? meetingLocation;
   final int hostEmployeeId;
   final String? hostEmployeeName;
@@ -80,6 +82,8 @@ class VisitorLog {
     this.govIdNumber,
     required this.visitorType,
     required this.purpose,
+    this.isSiteVisit = false,
+    this.siteVisitNumber,
     this.meetingLocation,
     required this.hostEmployeeId,
     this.hostEmployeeName,
@@ -136,6 +140,8 @@ class VisitorLog {
       govIdNumber: json['govIdNumber']?.toString() ?? json['gov_id_number']?.toString(),
       visitorType: json['visitorType']?.toString() ?? json['visitor_type']?.toString() ?? 'CLIENT',
       purpose: json['purpose']?.toString() ?? '',
+      isSiteVisit: json['isSiteVisit'] == true || json['is_site_visit'] == true,
+      siteVisitNumber: (json['siteVisitNumber'] ?? json['site_visit_number'] as num?)?.toInt(),
       meetingLocation: json['meetingLocation']?.toString() ?? json['meeting_location']?.toString(),
       hostEmployeeId: (json['hostEmployeeId'] ?? json['host_employee_id'] as num?)?.toInt() ?? 0,
       hostEmployeeName: json['hostEmployeeName']?.toString() ??
@@ -353,7 +359,11 @@ class ReturningVisitorProfile {
   final String? govIdType;
   final String? govIdNumber;
   final String visitorType;
+  final String? clientName;
+  final String? clientPhone;
   final int totalVisits;
+  final int lastSiteVisitNumber;
+  final int nextSiteVisitNumber;
   final DateTime? lastVisitDate;
   final int? lastHostId;
   final bool isChannelPartner;
@@ -382,7 +392,11 @@ class ReturningVisitorProfile {
     this.govIdType,
     this.govIdNumber,
     required this.visitorType,
+    this.clientName,
+    this.clientPhone,
     this.totalVisits = 1,
+    this.lastSiteVisitNumber = 0,
+    this.nextSiteVisitNumber = 1,
     this.lastVisitDate,
     this.lastHostId,
     this.isChannelPartner = false,
@@ -431,7 +445,11 @@ class ReturningVisitorProfile {
       govIdType: json['govIdType']?.toString(),
       govIdNumber: json['govIdNumber']?.toString(),
       visitorType: json['visitorType']?.toString() ?? 'CLIENT',
+      clientName: json['clientName']?.toString(),
+      clientPhone: json['clientPhone']?.toString(),
       totalVisits: (json['totalVisits'] as num?)?.toInt() ?? 1,
+      lastSiteVisitNumber: (json['lastSiteVisitNumber'] as num?)?.toInt() ?? 0,
+      nextSiteVisitNumber: (json['nextSiteVisitNumber'] as num?)?.toInt() ?? 1,
       lastVisitDate: json['lastVisitDate'] != null ? DateTime.tryParse(json['lastVisitDate'].toString()) : null,
       lastHostId: (json['lastHostId'] as num?)?.toInt(),
       isChannelPartner: json['isChannelPartner'] == true,

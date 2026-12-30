@@ -225,6 +225,32 @@ async function finalizeTrip(
   void enrichTripGeometry(trip.id);
 }
 
+function istDayBounds(): { startOfDay: Date; endOfDay: Date } {
+  const istNow = new Date(Date.now() + 330 * 60 * 1000);
+  const y = istNow.getUTCFullYear();
+  const m = istNow.getUTCMonth();
+  const d = istNow.getUTCDate();
+  return {
+    startOfDay: new Date(Date.UTC(y, m, d, -5, -30, 0, 0)), // IST 00:00:00 -> UTC -5:30
+    endOfDay: new Date(Date.UTC(y, m, d, 18, 29, 59, 999)), // IST 23:59:59 -> UTC 18:29:59
+  };
+}
+
+function computeIsPunchedInToday(
+  punches: Array<{ punchAt: Date; source: string }>,
+): boolean {
+  // On-duty for tracking: prefer mobile punch pairs so a mid-day machine scan
+  // does not clear "punched in" and block trip start/recording.
+  const mobilePunches = punches.filter((p) => p.source === 'MOBILE_APP');
+  if (mobilePunches.length > 0) {
+    return mobilePunches.length % 2 === 1;
+  }
+  const { firstIn, lastOut } = deriveDayInOut(punches);
+  if (Boolean(firstIn) && !lastOut) return true;
+  if (punches.length > 0) return punches.length % 2 === 1;
+  return false;
+}
+
 export const trackingService = {
   async updateLocation(params: { employeeId: number; latitude: number; longitude: number; heading: number }) {
     if (!isTrackingScopeReady()) {
@@ -289,12 +315,7 @@ export const trackingService = {
     }
 
     // Determine isPunchedIn and isOutsideGeofence
-    const istNow = new Date(Date.now() + 330 * 60 * 1000);
-    const y = istNow.getUTCFullYear();
-    const m = istNow.getUTCMonth();
-    const d = istNow.getUTCDate();
-    const startOfDay = new Date(Date.UTC(y, m, d, -5, -30, 0, 0)); // IST 00:00:00 -> UTC -5:30
-    const endOfDay = new Date(Date.UTC(y, m, d, 18, 29, 59, 999)); // IST 23:59:59 -> UTC 18:29:59
+    const { startOfDay, endOfDay } = istDayBounds();
 
     const punches = await prisma.attendancePunch.findMany({
       where: {
@@ -305,19 +326,9 @@ export const trackingService = {
       select: { punchAt: true, source: true },
     });
 
-    // On-duty for tracking: prefer mobile punch pairs so a mid-day machine scan
-    // does not clear "punched in" and block trip start/recording.
-    const mobilePunches = punches.filter((p) => String(p.source) === 'MOBILE_APP');
-    let isPunchedIn: boolean;
-    if (mobilePunches.length > 0) {
-      isPunchedIn = mobilePunches.length % 2 === 1;
-    } else {
-      const { firstIn, lastOut } = deriveDayInOut(punches);
-      isPunchedIn = Boolean(firstIn) && !lastOut;
-      if (!isPunchedIn && punches.length > 0) {
-        isPunchedIn = punches.length % 2 === 1;
-      }
-    }
+    const isPunchedIn = computeIsPunchedInToday(
+      punches.map((p) => ({ punchAt: p.punchAt, source: String(p.source) })),
+    );
     let isOutsideGeofence = false;
     let currentTripId: string | null = null;
 
@@ -596,16 +607,23 @@ export const trackingService = {
       empInfo.stoppedSince = null;
     }
     
+    if (!isPunchedIn) {
+      // Do not publish or retain live location when the employee is not punched in.
+      await redis.del(key);
+      if (key.startsWith('live_location:platform:')) {
+        await redis.del(`live_location:${params.employeeId}`).catch(() => {});
+      }
+      return { success: true };
+    }
+
     // Store in Redis with TTL of 2 minutes (120 seconds)
     // If they don't ping within 2 minutes, they disappear from the live map
     await redis.setEx(key, 120, JSON.stringify(empInfo));
 
-    if (isPunchedIn) {
-      try {
-        await resolveLocationAlert(params.employeeId);
-      } catch {
-        /* ignore */
-      }
+    try {
+      await resolveLocationAlert(params.employeeId);
+    } catch {
+      /* ignore */
     }
     
     return { success: true };
@@ -834,13 +852,36 @@ export const trackingService = {
 
     if (locations.length === 0) return locations;
 
-    const ids = [...new Set(locations.map((l) => l.employeeId).filter((id) => Number.isFinite(id)))];
-    const existing = await prisma.employee.findMany({
-      where: { id: { in: ids } },
-      select: { id: true },
-    });
+    // Never expose live locations for employees who are not currently punched in.
+    const punchedInLocations = locations.filter((l) => l.isPunchedIn === true);
+    if (punchedInLocations.length === 0) return [];
+
+    const ids = [...new Set(punchedInLocations.map((l) => l.employeeId).filter((id) => Number.isFinite(id)))];
+    const { startOfDay, endOfDay } = istDayBounds();
+    const [existing, todayPunches] = await Promise.all([
+      prisma.employee.findMany({
+        where: { id: { in: ids } },
+        select: { id: true },
+      }),
+      prisma.attendancePunch.findMany({
+        where: {
+          employeeId: { in: ids },
+          punchAt: { gte: startOfDay, lte: endOfDay },
+        },
+        orderBy: { punchAt: 'asc' },
+        select: { employeeId: true, punchAt: true, source: true },
+      }),
+    ]);
     const allowed = new Set(existing.map((e) => e.id));
-    return locations.filter((l) => allowed.has(l.employeeId));
+    const punchesByEmp = new Map<number, Array<{ punchAt: Date; source: string }>>();
+    for (const p of todayPunches) {
+      const list = punchesByEmp.get(p.employeeId) ?? [];
+      list.push({ punchAt: p.punchAt, source: String(p.source) });
+      punchesByEmp.set(p.employeeId, list);
+    }
+    return punchedInLocations.filter(
+      (l) => allowed.has(l.employeeId) && computeIsPunchedInToday(punchesByEmp.get(l.employeeId) ?? []),
+    );
   },
 
   async getAllTrips(employeeId?: number) {

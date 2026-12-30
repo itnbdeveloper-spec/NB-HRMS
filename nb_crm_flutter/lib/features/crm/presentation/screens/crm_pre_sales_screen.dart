@@ -21,6 +21,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
+import '../../domain/hub_partner_model.dart';
 import '../widgets/crm_commissions_sheet.dart';
 import '../bloc/crm_leads_bloc.dart';
 import '../utils/crm_lead_flow_campaigns.dart';
@@ -2008,6 +2009,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         final isBulkSelected = _bulkTransferSelectedIds.contains(lead.id);
                         final isFocusLead = _focusLeadId != null && lead.id == _focusLeadId;
                         final isNri = lead.isNriLead;
+                        final isTransferred = lead.isTransferredLead;
                         return DataRow(
                           color: isFocusLead
                               ? WidgetStateProperty.all(
@@ -2016,6 +2018,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               : isAdmin && isBulkSelected
                               ? WidgetStateProperty.all(
                                   const Color(0xFF6366F1).withValues(alpha: isDark ? 0.12 : 0.06),
+                                )
+                              : isTransferred
+                              ? WidgetStateProperty.all(
+                                  const Color(0xFFD97706).withValues(alpha: isDark ? 0.14 : 0.06),
                                 )
                               : isNri
                               ? WidgetStateProperty.all(
@@ -2871,23 +2877,28 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
           final isBulkSelected = _bulkTransferSelectedIds.contains(lead.id);
           final isFocusLead = _focusLeadId != null && lead.id == _focusLeadId;
           final isNri = lead.isNriLead;
+          final isTransferred = lead.isTransferredLead;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             decoration: BoxDecoration(
-              color: isNri
-                  ? (isDark ? const Color(0xFF0C2233) : const Color(0xFFF0F9FF))
-                  : cardBg,
+              color: isTransferred
+                  ? (isDark ? const Color(0xFF2B200B) : const Color(0xFFFFFBEB))
+                  : isNri
+                      ? (isDark ? const Color(0xFF0C2233) : const Color(0xFFF0F9FF))
+                      : cardBg,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: isFocusLead
                     ? const Color(0xFF0EA5E9)
                     : isBulkSelected
                         ? primaryColor
-                        : isNri
-                            ? const Color(0xFF0284C7).withValues(alpha: 0.5)
-                            : borderColor,
-                width: isFocusLead || isBulkSelected ? 1.6 : (isNri ? 1.2 : 1),
+                        : isTransferred
+                            ? const Color(0xFFD97706).withValues(alpha: 0.55)
+                            : isNri
+                                ? const Color(0xFF0284C7).withValues(alpha: 0.5)
+                                : borderColor,
+                width: isFocusLead || isBulkSelected ? 1.6 : (isTransferred || isNri ? 1.2 : 1),
               ),
               boxShadow: [
                 BoxShadow(
@@ -10062,7 +10073,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  lead.phone.isNotEmpty ? '+91 ${_displayPhone(lead.phone)}' : 'No phone',
+                                  lead.phone.isNotEmpty ? _displayPhone(lead.phone) : 'No phone',
                                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
                                 ),
                               ),
@@ -11155,12 +11166,23 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   // Dialog: Add Lead Dynamically
   // ---------------------------------------------------------------------------
   Future<void> _showAddLeadDialog(BuildContext context, List<CrmColumnConfig> columns) async {
-    // Exclude redundant source/flow keys so dynamic loop does not create duplicate Lead Source fields
+    // Exclude redundant source/flow/CP firm keys so dynamic loop does not create duplicate fields
     final formColumns = columns.where((col) {
       final k = col.columnKey.toLowerCase().replaceAll(' ', '_');
       final l = col.label.toLowerCase().trim();
-      return !['flow', 'lead_flow', 'leadflow', 'source', 'lead_source', 'leadsource'].contains(k) &&
-             !['lead flow', 'flow', 'source', 'lead source'].contains(l);
+      return ![
+        'flow',
+        'lead_flow',
+        'leadflow',
+        'source',
+        'lead_source',
+        'leadsource',
+        'cp_firm_name',
+        'cp_firm',
+        'channel_partner_name',
+        'channel_partner',
+      ].contains(k) &&
+          !['lead flow', 'flow', 'source', 'lead source', 'cp firm name', 'cp firm'].contains(l);
     }).toList();
 
     final controllers = <String, TextEditingController>{};
@@ -11173,6 +11195,23 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     final cpCountryCodeController = TextEditingController(text: '+91');
     final phoneCountryCodeController = TextEditingController(text: '+91');
     final refNameController = TextEditingController();
+    final locationController = TextEditingController();
+    final occupationController = TextEditingController();
+    final budgetRangeController = TextEditingController();
+    String? selectedBuyingPurpose;
+    String? selectedConfiguration;
+    String? selectedPurchaseTimeline;
+    String? selectedVisitorLogId;
+    String? selectedVisitorSummary;
+    bool selectedIsSiteVisit = false;
+    int? selectedSiteVisitNumber;
+    String? selectedHubPartnerId;
+    List<Map<String, dynamic>> visitorMatches = [];
+    bool isSearchingVisitor = false;
+    Timer? visitorSearchDebounce;
+    List<HubPartner> hubCps = [];
+    bool hubCpsLoaded = false;
+
     String selectedRefType = 'Client';
     final settings = context.read<CrmLeadsBloc>().state.settings;
     String? selectedLoanType;
@@ -11180,44 +11219,290 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     Map<String, dynamic>? existingLeadInfo;
     bool isCheckingPhone = false;
     bool allowDuplicate = false;
+    bool isTransferringCp = false;
     bool sendWhatsapp = true;
+    final isDialogAdmin = Permissions.isAdmin(context.read<AuthBloc>().state.user?.role);
+
+    final leadsStateAtOpen = context.read<CrmLeadsBloc>().state;
+    final activeCampAtOpen = leadsStateAtOpen.campaigns
+        .where((c) => c.id == leadsStateAtOpen.selectedCampaignId)
+        .firstOrNull;
+    final isVisitorDeskCampaign =
+        activeCampAtOpen?.name.toLowerCase().contains('visitor desk') == true;
+
+    bool hasColKey(List<String> keys) => formColumns.any(
+          (c) => keys.contains(c.columnKey.toLowerCase().replaceAll(' ', '_')),
+        );
+    final showExtraLocation = !hasColKey(['location', 'city', 'area']);
+    final showExtraPurpose = !hasColKey(['purpose_of_buying', 'buying_purpose']);
+    final showExtraConfig = !hasColKey(['configuration', 'config', 'bhk', 'size']);
+    final showExtraOccupation = !hasColKey(['occupation', 'profession']);
+    final showExtraBudget = !hasColKey(['budget_range', 'budget']);
+    final showExtraTimeline = !hasColKey(['purchase_timeline', 'timeline']);
+
+    void triggerVisitorLookup(
+      String query,
+      StateSetter setDialogState,
+    ) {
+      visitorSearchDebounce?.cancel();
+      final q = query.trim();
+      if (q.length < 2) {
+        if (visitorMatches.isNotEmpty) {
+          setDialogState(() {
+            visitorMatches = [];
+            isSearchingVisitor = false;
+          });
+        }
+        return;
+      }
+      visitorSearchDebounce = Timer(const Duration(milliseconds: 300), () async {
+        if (!context.mounted) return;
+        setDialogState(() => isSearchingVisitor = true);
+        final rows = await context.read<CrmRepository>().searchVisitorDeskMatches(q);
+        if (!context.mounted) return;
+        setDialogState(() {
+          isSearchingVisitor = false;
+          visitorMatches = rows;
+        });
+      });
+    }
+
+    void applyVisitorMatch(
+      Map<String, dynamic> v,
+      StateSetter setDialogState,
+    ) {
+      final vName = (v['clientName']?.toString().trim().isNotEmpty == true
+              ? v['clientName'].toString().trim()
+              : v['visitorName']?.toString().trim()) ??
+          '';
+      final vPhone = (v['clientPhone']?.toString().trim().isNotEmpty == true
+              ? v['clientPhone'].toString().trim()
+              : v['phoneNumber']?.toString().trim()) ??
+          '';
+      final vCpName = v['referredByCpName']?.toString().trim() ??
+          (v['visitorType']?.toString().toUpperCase().contains('CP') == true
+              ? v['companyName']?.toString().trim() ?? ''
+              : '');
+      final vCpPhone = v['referredByPartnerPhone']?.toString().trim() ?? '';
+      final vCpId = v['referredByCpId']?.toString().trim();
+      final vPurpose = v['purpose']?.toString().trim() ?? '';
+      final vIsSiteVisit = v['isSiteVisit'] == true || v['is_site_visit'] == true;
+      final vSiteVisitNum = (v['siteVisitNumber'] ?? v['site_visit_number'] as num?)?.toInt();
+      final vBuilding = v['buildingName']?.toString().trim() ?? '';
+      final vRemarks = v['remarks']?.toString().trim() ?? '';
+
+      // Prefill Name & Phone controllers in formColumns
+      for (final col in formColumns) {
+        final k = col.columnKey.toLowerCase();
+        final l = col.label.toLowerCase();
+        if (k == 'name' || k == 'client_name' || l.contains('name')) {
+          if (vName.isNotEmpty) controllers[col.columnKey]?.text = vName;
+        } else if (col.dataType == 'PHONE' || k == 'phone' || l.contains('phone') || l.contains('mobile')) {
+          if (vPhone.isNotEmpty) {
+            final clean = vPhone.replaceAll(RegExp(r'[^0-9+]'), '');
+            if (clean.startsWith('+') && clean.length > 10) {
+              // Keep +code in countryCode field if possible
+              final digits = clean.substring(1);
+              if (digits.startsWith('91') && digits.length == 12) {
+                phoneCountryCodeController.text = '+91';
+                controllers[col.columnKey]?.text = digits.substring(2);
+              } else {
+                phoneCountryCodeController.text = '+${digits.substring(0, digits.length - 10)}';
+                controllers[col.columnKey]?.text = digits.substring(digits.length - 10);
+              }
+            } else {
+              phoneCountryCodeController.text = '+91';
+              controllers[col.columnKey]?.text = clean.replaceAll('+', '');
+            }
+          }
+        } else if (k == 'notes' || k == 'remarks' || l.contains('note') || l.contains('remark')) {
+          final noteParts = [
+            if (vIsSiteVisit) 'Site Visit #${vSiteVisitNum ?? 1}',
+            if (vPurpose.isNotEmpty) 'Visit: $vPurpose',
+            if (vBuilding.isNotEmpty) 'Site: $vBuilding',
+            if (vRemarks.isNotEmpty) vRemarks,
+          ];
+          if (noteParts.isNotEmpty) {
+            controllers[col.columnKey]?.text = noteParts.join(' · ');
+          }
+        }
+      }
+
+      setDialogState(() {
+        selectedVisitorLogId = v['id']?.toString();
+        selectedIsSiteVisit = vIsSiteVisit;
+        selectedSiteVisitNumber = vSiteVisitNum;
+        selectedVisitorSummary =
+            '${vName.isEmpty ? "Visitor" : vName} ($vPhone)${vIsSiteVisit ? " · Site Visit #${vSiteVisitNum ?? 1}" : ""}${vPurpose.isNotEmpty ? " · $vPurpose" : ""}';
+        if (vCpName.isNotEmpty || (vCpId != null && vCpId.isNotEmpty)) {
+          selectedLeadSource = 'With CP';
+          cpNameController.text = vCpName;
+          selectedHubPartnerId = (vCpId != null && vCpId.isNotEmpty) ? vCpId : null;
+          if (vCpPhone.isNotEmpty) {
+            cpPhoneController.text = vCpPhone.replaceAll(RegExp(r'[^0-9]'), '');
+          }
+        } else {
+          selectedLeadSource = 'Walk-in';
+        }
+        visitorMatches = [];
+      });
+    }
 
     showDialog(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => PopScope(
+        builder: (ctx, setDialogState) {
+          if (!hubCpsLoaded) {
+            hubCpsLoaded = true;
+            context.read<CrmRepository>().getHubPartners(role: 'CP').then((list) {
+              if (dialogCtx.mounted) {
+                setDialogState(() => hubCps = list);
+              }
+            }).catchError((_) {});
+          }
+          return PopScope(
           canPop: true,
           child: AlertDialog(
-          title: const Text('Add New Pre-Sales Lead'),
+          title: Text(
+            isVisitorDeskCampaign || selectedVisitorLogId != null
+                ? 'Generate Lead (Visitor Desk)'
+                : 'Add New Pre-Sales Lead',
+          ),
           content: Container(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 560),
             width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Unified Lead Source Selection with Channel Partner, Reference, etc.
+                  if (selectedVisitorSummary != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFF16A34A).withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Prefilled from Visitor Desk: $selectedVisitorSummary',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 16),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                            onPressed: () => setDialogState(() {
+                              selectedVisitorLogId = null;
+                              selectedVisitorSummary = null;
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (isSearchingVisitor)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                  if (visitorMatches.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.badge_rounded, size: 15, color: Color(0xFF0284C7)),
+                              SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Matching Visitor Desk Entries (Tap to Prefill)',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0284C7)),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ...visitorMatches.take(4).map((v) {
+                            final vName = (v['clientName']?.toString().trim().isNotEmpty == true
+                                    ? v['clientName'].toString().trim()
+                                    : v['visitorName']?.toString().trim()) ??
+                                'Visitor';
+                            final vPhone = v['phoneNumber']?.toString() ?? '';
+                            final vPurpose = v['purpose']?.toString() ?? '';
+                            final vIsSv = v['isSiteVisit'] == true || v['is_site_visit'] == true;
+                            final vSvNum = (v['siteVisitNumber'] ?? v['site_visit_number'] as num?)?.toInt();
+                            final vCp = v['referredByCpName']?.toString() ?? '';
+                            return InkWell(
+                              onTap: () => applyVisitorMatch(v, setDialogState),
+                              borderRadius: BorderRadius.circular(6),
+                              child: Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(top: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.2)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '$vName · $vPhone',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                                    ),
+                                    if (vIsSv || vPurpose.isNotEmpty || vCp.isNotEmpty)
+                                      Text(
+                                        [
+                                          if (vIsSv) 'Site Visit #${vSvNum ?? 1}',
+                                          if (vPurpose.isNotEmpty) vPurpose,
+                                          if (vCp.isNotEmpty) 'CP: $vCp',
+                                        ].join(' · '),
+                                        style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  // Unified Lead Source Selection with With CP, Walk-in, WhatsApp Lead, Hoardings, Newspaper, Meta
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Lead Source *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        const Text('Source *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                         const SizedBox(height: 6),
                         NbDropdownButtonFormField<String>(
                           value: selectedLeadSource,
                           isExpanded: true,
                           decoration: const InputDecoration(border: OutlineInputBorder(), prefixIcon: Icon(Icons.source_rounded)),
                           items: const [
+                            DropdownMenuItem(value: 'With CP', child: Text('🤝 With CP (Channel Partner)', overflow: TextOverflow.ellipsis)),
                             DropdownMenuItem(value: 'Walk-in', child: Text('🚶 Walk-in', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'Channel Partner', child: Text('🤝 Channel Partner', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'WhatsApp Lead', child: Text('💬 WhatsApp Lead', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'Hoardings', child: Text('🪧 Hoardings', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'Newspaper', child: Text('📰 Newspaper', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'Meta', child: Text('⚡ Meta', overflow: TextOverflow.ellipsis)),
                             DropdownMenuItem(value: 'Reference', child: Text('👥 Reference / Referral', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'Direct Call', child: Text('📞 Direct Call', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'Website', child: Text('🌐 Website', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'Social Media', child: Text('📱 Social Media', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'Meta Ads', child: Text('⚡ Meta Ads', overflow: TextOverflow.ellipsis)),
                             DropdownMenuItem(value: 'Google Ads', child: Text('🔍 Google Ads', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'Excel Import', child: Text('📊 Excel Import', overflow: TextOverflow.ellipsis)),
                             DropdownMenuItem(value: 'Other', child: Text('📋 Other', overflow: TextOverflow.ellipsis)),
                           ],
                           onChanged: (val) {
@@ -11228,19 +11513,62 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     ),
                   ),
 
-                  // If Channel Partner is selected, show CP Name and CP Phone
-                  if (selectedLeadSource == 'Channel Partner') ...[
+                  // If With CP is selected, show CP Firm Name (with optional registered CP picker) and CP Phone
+                  if (selectedLeadSource == 'With CP') ...[
+                    if (hubCps.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: NbDropdownButtonFormField<String>(
+                          value: hubCps.any((p) => p.id == selectedHubPartnerId) ? selectedHubPartnerId : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Select Registered CP Firm (Optional)',
+                            prefixIcon: Icon(Icons.business_rounded, size: 20),
+                            border: OutlineInputBorder(),
+                          ),
+                          items: hubCps
+                              .map((p) {
+                                final firm = p.companyOrFirmName?.trim() ?? '';
+                                final contact = p.contactPersonName?.trim() ?? '';
+                                final label = firm.isNotEmpty ? firm : (contact.isNotEmpty ? contact : p.email);
+                                return DropdownMenuItem(
+                                  value: p.id,
+                                  child: Text(
+                                    label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              })
+                              .toList(),
+                          onChanged: (val) {
+                            if (val == null) return;
+                            final picked = hubCps.where((p) => p.id == val).firstOrNull;
+                            setDialogState(() {
+                              selectedHubPartnerId = val;
+                              if (picked != null) {
+                                final firm = picked.companyOrFirmName?.trim() ?? '';
+                                final contact = picked.contactPersonName?.trim() ?? '';
+                                cpNameController.text = firm.isNotEmpty ? firm : contact;
+                                final pPhone = picked.phone?.trim() ?? '';
+                                if (pPhone.isNotEmpty) {
+                                  cpPhoneController.text = pPhone.replaceAll(RegExp(r'[^0-9]'), '');
+                                }
+                              }
+                            });
+                          },
+                        ),
+                      ),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Channel Partner Name *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          const Text('CP Firm Name *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 6),
                           TextField(
                             controller: cpNameController,
                             decoration: const InputDecoration(
-                              hintText: 'Enter Channel Partner name',
+                              hintText: 'Enter CP firm name',
                               prefixIcon: Icon(Icons.badge_rounded, size: 20),
                               border: OutlineInputBorder(),
                             ),
@@ -11446,14 +11774,15 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                       LengthLimitingTextInputFormatter(15),
                                     ],
                               onChanged: (val) async {
-                                      final composed = composeInternationalPhone(
-                                        countryCode: phoneCountryCodeController.text,
-                                        nationalNumber: val,
-                                      );
-                                      final clean = composed.length >= 10 ? composed.substring(composed.length - 10) : composed;
-                                      if (clean.length >= 7) {
+                                triggerVisitorLookup(val, setDialogState);
+                                final composed = composeInternationalPhone(
+                                  countryCode: phoneCountryCodeController.text,
+                                  nationalNumber: val,
+                                );
+                                final digitsLen = composed.replaceAll(RegExp(r'\D'), '').length;
+                                if (digitsLen >= 7) {
                                   setDialogState(() => isCheckingPhone = true);
-                                  final res = await context.read<CrmRepository>().checkPhone(clean);
+                                  final res = await context.read<CrmRepository>().checkPhone(composed);
                                   setDialogState(() {
                                     isCheckingPhone = false;
                                     existingLeadInfo = res['exists'] == true ? (res['lead'] as Map<String, dynamic>?) : null;
@@ -11485,9 +11814,25 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 ),
                               ],
                             ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: ['+91', '+971', '+1', '+44', '+65', '+61'].map((cc) {
+                                final isSel = phoneCountryCodeController.text.trim() == cc;
+                                return ChoiceChip(
+                                  label: Text(cc, style: const TextStyle(fontSize: 10.5)),
+                                  selected: isSel,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) => setDialogState(() {
+                                    phoneCountryCodeController.text = cc;
+                                  }),
+                                );
+                              }).toList(),
+                            ),
                             const SizedBox(height: 4),
                             Text(
-                              'Country code is editable for international numbers (default +91).',
+                              'Supports Indian (+91) & International numbers (e.g. +971, +1, +44).',
                               style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                             ),
                             if (existingLeadInfo != null) ...[
@@ -11519,6 +11864,95 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                       'Status: ${existingLeadInfo!['status'] ?? "Not started"} | Telecaller: ${existingLeadInfo!['telecallerName'] ?? "Unassigned"}',
                                       style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
                                     ),
+                                    if (existingLeadInfo!['customFields'] is Map &&
+                                        ((existingLeadInfo!['customFields'] as Map)['CP_Firm_Name'] ??
+                                                (existingLeadInfo!['customFields'] as Map)['channelPartnerName'] ??
+                                                '')
+                                            .toString()
+                                            .trim()
+                                            .isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Current CP: ${(existingLeadInfo!['customFields'] as Map)['CP_Firm_Name'] ?? (existingLeadInfo!['customFields'] as Map)['channelPartnerName']}',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.amber.shade900),
+                                      ),
+                                    ],
+                                    if (isDialogAdmin && selectedLeadSource == 'With CP') ...[
+                                      const SizedBox(height: 8),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: const Color(0xFFD97706),
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                          ),
+                                          icon: isTransferringCp
+                                              ? const SizedBox(
+                                                  width: 14,
+                                                  height: 14,
+                                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                                )
+                                              : const Icon(Icons.swap_horiz_rounded, size: 16),
+                                          label: Text(
+                                            isTransferringCp
+                                                ? 'Transferring CP...'
+                                                : 'Transfer Existing Lead to This CP',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                          ),
+                                          onPressed: isTransferringCp
+                                              ? null
+                                              : () async {
+                                                  final existingId = existingLeadInfo?['id']?.toString() ?? '';
+                                                  final targetCpId = selectedHubPartnerId?.trim() ?? '';
+                                                  if (existingId.isEmpty) return;
+                                                  if (targetCpId.isEmpty) {
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      const SnackBar(
+                                                        content: Text('Please select a Registered CP Firm above to transfer this lead.'),
+                                                        backgroundColor: Color(0xFFD97706),
+                                                      ),
+                                                    );
+                                                    return;
+                                                  }
+                                                  setDialogState(() => isTransferringCp = true);
+                                                  try {
+                                                    await context.read<CrmRepository>().transferLeadToCp(
+                                                      existingId,
+                                                      toCpId: targetCpId,
+                                                      toCpName: cpNameController.text.trim().isNotEmpty
+                                                          ? cpNameController.text.trim()
+                                                          : null,
+                                                      remarks: 'Customer came with another CP during Pre-Sales lead entry',
+                                                      source: 'CRM_ADD_LEAD',
+                                                    );
+                                                    if (!context.mounted) return;
+                                                    visitorSearchDebounce?.cancel();
+                                                    Navigator.pop(dialogCtx);
+                                                    context.read<CrmLeadsBloc>().add(const CrmLeadsRefreshRequested());
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          'Lead "${existingLeadInfo?['name'] ?? 'Lead'}" transferred to ${cpNameController.text.trim().isNotEmpty ? cpNameController.text.trim() : 'selected CP'}',
+                                                        ),
+                                                        backgroundColor: const Color(0xFF059669),
+                                                      ),
+                                                    );
+                                                  } catch (e) {
+                                                    setDialogState(() => isTransferringCp = false);
+                                                    if (!context.mounted) return;
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text('Failed to transfer CP: $e'),
+                                                        backgroundColor: Colors.red,
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(height: 4),
                                     CheckboxListTile(
                                       dense: true,
@@ -11540,6 +11974,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                           keyboardType: col.dataType == 'NUMBER'
                               ? TextInputType.number
                               : TextInputType.text,
+                          onChanged: (keyLower == 'name' ||
+                                  keyLower == 'client_name' ||
+                                  keyLower == 'customer_name' ||
+                                  labelLower.contains('name'))
+                              ? (val) => triggerVisitorLookup(val, setDialogState)
+                              : null,
                           decoration: InputDecoration(
                             hintText: 'Enter ${col.label.toLowerCase()}',
                             border: const OutlineInputBorder(),
@@ -11549,6 +11989,144 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                   ),
                 );
               }).toList(),
+
+              if (showExtraLocation) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Location', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: locationController,
+                        decoration: const InputDecoration(
+                          hintText: 'Enter location / city / area',
+                          prefixIcon: Icon(Icons.location_on_outlined, size: 20),
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (showExtraPurpose) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Purpose of Buying', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      NbDropdownButtonFormField<String>(
+                        value: selectedBuyingPurpose,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          hintText: 'Select purpose',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'Self Use', child: Text('Self Use')),
+                          DropdownMenuItem(value: 'Investment', child: Text('Investment')),
+                        ],
+                        onChanged: (val) => setDialogState(() => selectedBuyingPurpose = val),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (showExtraConfig) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Configuration', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      NbDropdownButtonFormField<String>(
+                        value: selectedConfiguration,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          hintText: 'Select configuration',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: '4BHK', child: Text('4BHK')),
+                          DropdownMenuItem(value: '5BHK', child: Text('5BHK')),
+                          DropdownMenuItem(value: '5BHK Penthouse', child: Text('5BHK Penthouse')),
+                        ],
+                        onChanged: (val) => setDialogState(() => selectedConfiguration = val),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (showExtraOccupation) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Occupation', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: occupationController,
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. Business Owner, Doctor, NRI Executive',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (showExtraBudget) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Budget Range', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: budgetRangeController,
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. 3 Cr - 5 Cr',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (showExtraTimeline) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Purchase Timeline', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      NbDropdownButtonFormField<String>(
+                        value: selectedPurchaseTimeline,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          hintText: 'Select purchase timeline',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'Immediate', child: Text('Immediate')),
+                          DropdownMenuItem(value: '1-3 Months', child: Text('1-3 Months')),
+                          DropdownMenuItem(value: '3-6 Months', child: Text('3-6 Months')),
+                          DropdownMenuItem(value: '6-12 Months', child: Text('6-12 Months')),
+                          DropdownMenuItem(value: '1+ Year', child: Text('1+ Year')),
+                        ],
+                        onChanged: (val) => setDialogState(() => selectedPurchaseTimeline = val),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               // Auto-Listed Documents Checklist for Selected Loan
               if (CrmRepository.crmScopeNotifier.value == 'NB_FINSERVE' &&
@@ -11653,16 +12231,16 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             );
             final refName = refNameController.text.trim();
 
-            if (selectedLeadSource == 'Channel Partner') {
+            if (selectedLeadSource == 'With CP') {
               if (cpName.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please enter Channel Partner Name.')),
+                  const SnackBar(content: Text('Please enter CP Firm Name.')),
                 );
                 return;
               }
-              if (cpPhone.length < 7) {
+              if (cpPhone.isNotEmpty && cpPhone.length < 7) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Enter a valid Channel Partner phone number.')),
+                  const SnackBar(content: Text('Enter a valid CP phone number.')),
                 );
                 return;
               }
@@ -11679,9 +12257,38 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             customFields['source'] = selectedLeadSource;
             customFields['leadSource'] = selectedLeadSource;
             customFields['lead_source_type'] = selectedLeadSource;
-            if (selectedLeadSource == 'Channel Partner') {
+            if (locationController.text.trim().isNotEmpty) {
+              customFields['Location'] = locationController.text.trim();
+            }
+            if (selectedBuyingPurpose != null && selectedBuyingPurpose!.isNotEmpty) {
+              customFields['Purpose_of_Buying'] = selectedBuyingPurpose;
+            }
+            if (selectedConfiguration != null && selectedConfiguration!.isNotEmpty) {
+              customFields['Configuration'] = selectedConfiguration;
+            }
+            if (occupationController.text.trim().isNotEmpty) {
+              customFields['Occupation'] = occupationController.text.trim();
+            }
+            if (budgetRangeController.text.trim().isNotEmpty) {
+              customFields['Budget_Range'] = budgetRangeController.text.trim();
+            }
+            if (selectedPurchaseTimeline != null && selectedPurchaseTimeline!.isNotEmpty) {
+              customFields['Purchase_Timeline'] = selectedPurchaseTimeline;
+            }
+            if (selectedVisitorLogId != null && selectedVisitorLogId!.isNotEmpty) {
+              customFields['visitorLogId'] = selectedVisitorLogId;
+            }
+            if (selectedIsSiteVisit) {
+              customFields['isSiteVisit'] = true;
+              customFields['siteVisitNumber'] = selectedSiteVisitNumber ?? 1;
+            }
+            if (selectedLeadSource == 'With CP') {
+              customFields['CP_Firm_Name'] = cpName;
               customFields['channelPartnerName'] = cpName;
-              customFields['channelPartnerPhone'] = cpPhone;
+              if (cpPhone.isNotEmpty) customFields['channelPartnerPhone'] = cpPhone;
+              if (selectedHubPartnerId != null && selectedHubPartnerId!.isNotEmpty) {
+                customFields['hubPartnerId'] = selectedHubPartnerId;
+              }
             } else if (selectedLeadSource == 'Reference') {
               customFields['referenceType'] = selectedRefType;
               customFields['referenceName'] = refName;
@@ -11708,10 +12315,13 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             final payload = <String, dynamic>{
                     'name': name.isEmpty ? 'Unnamed Lead' : name,
                     'phone': phone,
+                    'countryCode': phoneCountryCodeController.text.trim(),
                     'status': 'NOT_STARTED',
                     'leadSource': 'MANUAL',
-                    'channelPartnerName': selectedLeadSource == 'Channel Partner' ? cpName : null,
-                    'channelPartnerPhone': selectedLeadSource == 'Channel Partner' ? cpPhone : null,
+                    'channelPartnerName': selectedLeadSource == 'With CP' ? cpName : null,
+                    'channelPartnerPhone': selectedLeadSource == 'With CP' && cpPhone.isNotEmpty ? cpPhone : null,
+                    'hubPartnerId': selectedLeadSource == 'With CP' ? selectedHubPartnerId : null,
+                    'visitorLogId': selectedVisitorLogId,
                     'referenceType': selectedLeadSource == 'Reference' ? selectedRefType : null,
                     'referenceName': selectedLeadSource == 'Reference' ? refName : null,
                     'campaignId': effectiveCampaignId,
@@ -11719,6 +12329,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     'allowDuplicate': allowDuplicate,
             };
 
+            visitorSearchDebounce?.cancel();
             Navigator.pop(dialogCtx);
 
             try {
@@ -11749,13 +12360,18 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
               );
             }
           },
-          child: const Text('Create Lead'),
+          child: Text(
+            isVisitorDeskCampaign || selectedVisitorLogId != null
+                ? 'Generate Lead'
+                : 'Create Lead',
+          ),
         ),
       ],
     ),
-  ),
-),
-);
+  );
+        },
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -12837,7 +13453,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 const Icon(Icons.phone_outlined, size: 16),
                                 const SizedBox(width: 8),
                                 Text(
-                                  lead.phone.isNotEmpty ? '+91 ${_displayPhone(lead.phone)}' : 'No phone',
+                                  lead.phone.isNotEmpty ? _displayPhone(lead.phone) : 'No phone',
                                   style: const TextStyle(fontSize: 13),
                                 ),
                               ],
