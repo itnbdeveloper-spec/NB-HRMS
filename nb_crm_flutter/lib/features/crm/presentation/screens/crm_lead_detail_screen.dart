@@ -614,7 +614,7 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
               ),
               _buildPill(
                 icon: Icons.source_rounded,
-                label: 'Source: ${lead.leadSource ?? (lead.isManual ? "Manual" : "Excel")}',
+                label: 'Source: ${lead.channelPartnerName?.trim().isNotEmpty == true ? "With CP (${lead.channelPartnerName})" : (lead.referenceName?.trim().isNotEmpty == true ? "Reference (${lead.referenceName})" : (lead.customFields["Source"] ?? lead.customFields["lead_source_type"] ?? lead.leadSource ?? (lead.isManual ? "Manual" : "Excel")))}',
                 color: const Color(0xFF0284C7),
               ),
               _buildPill(
@@ -686,7 +686,16 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
         _buildInfoRow('Campaign Name', lead.campaignName ?? 'Unassigned', isDark, textMuted),
         if (lead.campaignId != null)
           _buildInfoRow('Campaign ID', lead.campaignId!, isDark, textMuted, canCopy: true),
-        _buildInfoRow('Acquisition Source', lead.leadSource ?? (lead.isManual ? 'MANUAL' : 'EXCEL'), isDark, textMuted),
+        _buildInfoRow(
+          'Acquisition Source',
+          (lead.customFields['Source'] ??
+                  lead.customFields['lead_source_type'] ??
+                  lead.leadSource ??
+                  (lead.isManual ? 'MANUAL' : 'EXCEL'))
+              .toString(),
+          isDark,
+          textMuted,
+        ),
         _buildInfoRow('Lead Flow Type', lead.isManual ? 'Manual Entry' : 'Automated Ingestion', isDark, textMuted),
         if (lead.channelPartnerName != null)
           _buildInfoRow('Channel Partner', lead.channelPartnerName!, isDark, textMuted),

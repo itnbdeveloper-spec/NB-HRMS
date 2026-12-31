@@ -2218,7 +2218,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                   }
                                   final displaySource = (explicitSource != null &&
                                           explicitSource.trim().isNotEmpty &&
-                                          !['MANUAL', 'EXCEL', 'WEBHOOK', 'META', 'GOOGLE'].contains(explicitSource.trim().toUpperCase()))
+                                          !['MANUAL', 'EXCEL', 'WEBHOOK'].contains(explicitSource.trim().toUpperCase()))
                                       ? explicitSource.trim()
                                       : (lead.isManual
                                           ? 'Walk IN'
@@ -12524,8 +12524,26 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       text: '+${parsedInitialPhone.countryCode.isNotEmpty ? parsedInitialPhone.countryCode : "91"}',
     );
 
+    final formColumns = columns.where((col) {
+      final k = col.columnKey.toLowerCase().replaceAll(' ', '_');
+      final l = col.label.toLowerCase().trim();
+      return ![
+        'flow',
+        'lead_flow',
+        'leadflow',
+        'source',
+        'lead_source',
+        'leadsource',
+        'cp_firm_name',
+        'cp_firm',
+        'channel_partner_name',
+        'channel_partner',
+      ].contains(k) &&
+          !['lead flow', 'flow', 'source', 'lead source', 'cp firm name', 'cp firm'].contains(l);
+    }).toList();
+
     final controllers = <String, TextEditingController>{};
-    for (final col in columns) {
+    for (final col in formColumns) {
       String initialVal = '';
       final keyLower = col.columnKey.toLowerCase().replaceAll(' ', '_');
       final labelLower = col.label.toLowerCase();
@@ -13044,7 +13062,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       ),
                     ],
 
-                  ...columns.map((col) {
+                  ...formColumns.map((col) {
                     final labelLower = col.label.toLowerCase();
                     final keyLower = col.columnKey.toLowerCase();
                     final isLoanTypeCol = isFinserve && (labelLower.contains('requirement') ||
@@ -13214,7 +13232,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                   String phone = lead.phone;
                   String name = lead.name;
 
-                  for (final col in columns) {
+                  for (final col in formColumns) {
                     final val = controllers[col.columnKey]?.text.trim() ?? '';
                     final keyLower = col.columnKey.toLowerCase().replaceAll(' ', '_');
                     final labelLower = col.label.toLowerCase();
@@ -13323,27 +13341,27 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     if (cpPhone.isNotEmpty) {
                       customFields['channelPartnerPhone'] = cpPhone;
                     } else {
-                      customFields.remove('channelPartnerPhone');
+                      customFields['channelPartnerPhone'] = null;
                     }
                     if (selectedHubPartnerId != null && selectedHubPartnerId!.isNotEmpty) {
                       customFields['hubPartnerId'] = selectedHubPartnerId;
                     }
-                    customFields.remove('referenceType');
-                    customFields.remove('referenceName');
+                    customFields['referenceType'] = null;
+                    customFields['referenceName'] = null;
                   } else if (selectedLeadSource == 'Reference') {
                     customFields['referenceType'] = selectedRefType;
                     customFields['referenceName'] = refName;
-                    customFields.remove('CP_Firm_Name');
-                    customFields.remove('channelPartnerName');
-                    customFields.remove('channelPartnerPhone');
-                    customFields.remove('hubPartnerId');
+                    customFields['CP_Firm_Name'] = null;
+                    customFields['channelPartnerName'] = null;
+                    customFields['channelPartnerPhone'] = null;
+                    customFields['hubPartnerId'] = null;
                   } else {
-                    customFields.remove('CP_Firm_Name');
-                    customFields.remove('channelPartnerName');
-                    customFields.remove('channelPartnerPhone');
-                    customFields.remove('hubPartnerId');
-                    customFields.remove('referenceType');
-                    customFields.remove('referenceName');
+                    customFields['CP_Firm_Name'] = null;
+                    customFields['channelPartnerName'] = null;
+                    customFields['channelPartnerPhone'] = null;
+                    customFields['hubPartnerId'] = null;
+                    customFields['referenceType'] = null;
+                    customFields['referenceName'] = null;
                   }
 
                   Navigator.pop(dialogCtx);

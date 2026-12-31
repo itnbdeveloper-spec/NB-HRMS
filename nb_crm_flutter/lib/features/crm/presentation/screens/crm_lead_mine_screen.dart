@@ -1009,27 +1009,27 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                           if (cpPhone.isNotEmpty) {
                             customFields['channelPartnerPhone'] = cpPhone;
                           } else {
-                            customFields.remove('channelPartnerPhone');
+                            customFields['channelPartnerPhone'] = null;
                           }
                           if (selectedHubPartnerId != null && selectedHubPartnerId!.isNotEmpty) {
                             customFields['hubPartnerId'] = selectedHubPartnerId;
                           }
-                          customFields.remove('referenceType');
-                          customFields.remove('referenceName');
+                          customFields['referenceType'] = null;
+                          customFields['referenceName'] = null;
                         } else if (selectedLeadSource == 'Reference') {
                           customFields['referenceType'] = selectedRefType;
                           customFields['referenceName'] = refName;
-                          customFields.remove('CP_Firm_Name');
-                          customFields.remove('channelPartnerName');
-                          customFields.remove('channelPartnerPhone');
-                          customFields.remove('hubPartnerId');
+                          customFields['CP_Firm_Name'] = null;
+                          customFields['channelPartnerName'] = null;
+                          customFields['channelPartnerPhone'] = null;
+                          customFields['hubPartnerId'] = null;
                         } else {
-                          customFields.remove('CP_Firm_Name');
-                          customFields.remove('channelPartnerName');
-                          customFields.remove('channelPartnerPhone');
-                          customFields.remove('hubPartnerId');
-                          customFields.remove('referenceType');
-                          customFields.remove('referenceName');
+                          customFields['CP_Firm_Name'] = null;
+                          customFields['channelPartnerName'] = null;
+                          customFields['channelPartnerPhone'] = null;
+                          customFields['hubPartnerId'] = null;
+                          customFields['referenceType'] = null;
+                          customFields['referenceName'] = null;
                         }
 
                         setDlg(() => saving = true);

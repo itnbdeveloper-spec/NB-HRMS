@@ -1007,6 +1007,17 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
 
     final optimisticallyUpdated = state.leads.map((l) {
       if (l.id == event.leadId) {
+        final nextCustomFields = event.data['customFields'] is Map
+            ? (Map<String, dynamic>.from(event.data['customFields'] as Map)
+              ..removeWhere((_, v) => v == null))
+            : l.customFields;
+        final hasCpKey = event.data.containsKey('channelPartnerName');
+        final cpVal = event.data['channelPartnerName']?.toString();
+        final hasRefKey =
+            event.data.containsKey('referenceType') || event.data.containsKey('referenceName');
+        final refTypeVal = event.data['referenceType']?.toString();
+        final refNameVal = event.data['referenceName']?.toString();
+
         return l.copyWith(
           assignedToId: event.data.containsKey('assignedToId') ? assignedId : l.assignedToId,
           clearAssignedTo: event.data.containsKey('assignedToId') && assignedId == null,
@@ -1014,9 +1025,13 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
           status: newStatus ?? l.status,
           name: event.data['name']?.toString() ?? l.name,
           phone: event.data['phone']?.toString() ?? l.phone,
-          customFields: event.data['customFields'] is Map
-              ? Map<String, dynamic>.from(event.data['customFields'] as Map)
-              : l.customFields,
+          channelPartnerName: hasCpKey ? cpVal : l.channelPartnerName,
+          clearChannelPartnerName: hasCpKey && (cpVal == null || cpVal.isEmpty),
+          referenceType: hasRefKey ? refTypeVal : l.referenceType,
+          referenceName: hasRefKey ? refNameVal : l.referenceName,
+          clearReference:
+              hasRefKey && (refNameVal == null || refNameVal.isEmpty),
+          customFields: nextCustomFields,
         );
       }
       return l;

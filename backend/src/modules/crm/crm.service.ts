@@ -4730,6 +4730,13 @@ export const crmService = {
         ...(resolvedName ? { Client_Name: resolvedName, client_name: resolvedName } : {}),
         ...(!isStatusValid && dto.status ? { status: dto.status } : {}),
       };
+      if (dto.customFields && typeof dto.customFields === 'object') {
+        for (const [k, v] of Object.entries(dto.customFields)) {
+          if (v === null) {
+            delete nextCustomFields[k];
+          }
+        }
+      }
       if (isFinserve) {
         nextCustomFields = stripLoanKeysFromCustomFields(nextCustomFields);
       }
