@@ -844,7 +844,7 @@ export class HubApiService {
 
     const leadWhere: any = {
       isDeleted: false,
-      status: { notIn: ['NOT_INTERESTED', 'JUNK', 'LOST'] },
+      status: { notIn: ['NOT_INTERESTED', 'REJECTED'] },
       campaignId: { not: null },
       OR: [
         { hubPartnerId: { not: null } },
