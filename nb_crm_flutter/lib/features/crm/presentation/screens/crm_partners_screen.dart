@@ -38,6 +38,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   List<String> _hubAdminCodes = [];
   List<Map<String, dynamic>> _hubAdmins = [];
   bool _savingHubAdmins = false;
+  bool _hubAdminsExpanded = false;
   int _newCpLimit = 10;
 
   // Hierarchy & CP Self-Portal state
@@ -1802,29 +1803,30 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isCompact = constraints.maxWidth < 768;
+            final stackHeader = constraints.maxWidth < 1180;
             return Column(
               children: [
-                _buildHeader(isCompact),
+                _buildHeader(isCompact, stackHeader: stackHeader),
                 Expanded(
-                  child: Column(
-                    children: [
-                      if (!_isCpUser)
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: (constraints.maxHeight * 0.36).clamp(120.0, 280.0).toDouble(),
-                          ),
-                          child: SingleChildScrollView(
-                            child: _buildHubAdminsBar(isCompact),
-                          ),
-                        ),
-                      _buildStatKpiStrip(isCompact),
-                      _buildFilterBar(isCompact),
-                      Expanded(
-                        child: (_isCpUser || _viewMode == 'HIERARCHY')
-                            ? _buildHierarchyContent(isCompact)
-                            : _buildMainContent(isCompact),
+                  child: RefreshIndicator(
+                    onRefresh: _loadPartners,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!_isCpUser) ...[
+                            const SizedBox(height: 12),
+                            _buildHubAdminsBar(isCompact),
+                          ],
+                          _buildStatKpiStrip(isCompact),
+                          _buildFilterBar(isCompact),
+                          (_isCpUser || _viewMode == 'HIERARCHY')
+                              ? _buildHierarchyContent(isCompact)
+                              : _buildMainContent(isCompact),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -1835,7 +1837,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     );
   }
 
-  Widget _buildHeader(bool isCompact) {
+  Widget _buildHeader(bool isCompact, {bool stackHeader = false}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const gold = Color(0xFFC5A059);
 
@@ -1891,100 +1893,94 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
       ],
     );
 
-    final actionButtons = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          if (!_isCpUser) ...[
-            SegmentedButton<String>(
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                padding: WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                ),
+    final actionButtons = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: stackHeader ? WrapAlignment.start : WrapAlignment.end,
+      children: [
+        if (!_isCpUser) ...[
+          SegmentedButton<String>(
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               ),
-              segments: const [
-                ButtonSegment(
-                  value: 'DIRECTORY',
-                  icon: Icon(Icons.people_alt_outlined, size: 16),
-                  label: Text('Directory', style: TextStyle(fontSize: 12)),
-                ),
-                ButtonSegment(
-                  value: 'HIERARCHY',
-                  icon: Icon(Icons.account_tree_outlined, size: 16),
-                  label: Text('Hierarchy', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-              selected: {_viewMode},
-              onSelectionChanged: (s) {
-                setState(() => _viewMode = s.first);
-                if (_viewMode == 'HIERARCHY' &&
-                    _hierarchyData.isEmpty &&
-                    !_isHierarchyLoading) {
-                  _loadHierarchyOnly();
-                }
-              },
             ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.percent_rounded, size: 16),
-              label: Text(isCompact ? 'Comm.' : 'Commissions'),
-              onPressed: () => CrmCommissionsSheet.show(context, initialTab: 1),
-              style: quietOutline(),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.link_rounded, size: 16),
-              label: Text(isCompact ? 'Links' : 'Onboarding Links'),
-              onPressed: _openOnboardingLinksDialog,
-              style: quietOutline(),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.fiber_new_rounded, size: 16),
-              label: Text(isCompact ? 'New: $_newCpLimit' : 'New CP: $_newCpLimit'),
-              onPressed: _openNewCpLimitDialog,
-              style: quietOutline(),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.archive_outlined, size: 16),
-              label: Text(isCompact ? 'Trash' : 'Trash Archive'),
-              onPressed: _openTrashDialog,
-              style: quietOutline(),
-            ),
-            const SizedBox(width: 8),
-          ],
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: _loadPartners,
-            style: IconButton.styleFrom(
-              foregroundColor: isDark ? const Color(0xFFE7E0D4) : const Color(0xFF475569),
-              minimumSize: const Size(40, 40),
-              side: BorderSide(
-                color: isDark ? const Color(0xFF4A433C) : const Color(0xFFCBD5E1),
+            segments: const [
+              ButtonSegment(
+                value: 'DIRECTORY',
+                icon: Icon(Icons.people_alt_outlined, size: 16),
+                label: Text('Directory', style: TextStyle(fontSize: 12)),
               ),
+              ButtonSegment(
+                value: 'HIERARCHY',
+                icon: Icon(Icons.account_tree_outlined, size: 16),
+                label: Text('Hierarchy', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+            selected: {_viewMode},
+            onSelectionChanged: (s) {
+              setState(() => _viewMode = s.first);
+              if (_viewMode == 'HIERARCHY' &&
+                  _hierarchyData.isEmpty &&
+                  !_isHierarchyLoading) {
+                _loadHierarchyOnly();
+              }
+            },
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.percent_rounded, size: 16),
+            label: Text(isCompact ? 'Comm.' : 'Commissions'),
+            onPressed: () => CrmCommissionsSheet.show(context, initialTab: 1),
+            style: quietOutline(),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.link_rounded, size: 16),
+            label: Text(isCompact ? 'Links' : 'Onboarding Links'),
+            onPressed: _openOnboardingLinksDialog,
+            style: quietOutline(),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.fiber_new_rounded, size: 16),
+            label: Text(isCompact ? 'New: $_newCpLimit' : 'New CP: $_newCpLimit'),
+            onPressed: _openNewCpLimitDialog,
+            style: quietOutline(),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.archive_outlined, size: 16),
+            label: Text(isCompact ? 'Trash' : 'Trash Archive'),
+            onPressed: _openTrashDialog,
+            style: quietOutline(),
+          ),
+        ],
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: _loadPartners,
+          style: IconButton.styleFrom(
+            foregroundColor: isDark ? const Color(0xFFE7E0D4) : const Color(0xFF475569),
+            minimumSize: const Size(40, 40),
+            side: BorderSide(
+              color: isDark ? const Color(0xFF4A433C) : const Color(0xFFCBD5E1),
+            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+        ),
+        if (!_isCpUser)
+          FilledButton.icon(
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(isCompact ? 'Add' : 'Add Partner'),
+            onPressed: () => _openAddEditPartnerDialog(),
+            style: FilledButton.styleFrom(
+              backgroundColor: gold,
+              foregroundColor: const Color(0xFF1A1510),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              minimumSize: const Size(0, 40),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            icon: const Icon(Icons.refresh_rounded, size: 18),
           ),
-          if (!_isCpUser) ...[
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(isCompact ? 'Add' : 'Add Partner'),
-              onPressed: () => _openAddEditPartnerDialog(),
-              style: FilledButton.styleFrom(
-                backgroundColor: gold,
-                foregroundColor: const Color(0xFF1A1510),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                minimumSize: const Size(0, 40),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ],
-        ],
-      ),
+      ],
     );
 
     return Container(
@@ -2002,7 +1998,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           ),
         ),
       ),
-      child: isCompact
+      child: stackHeader
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2012,10 +2008,14 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               ],
             )
           : Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(child: titleSection),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  child: titleSection,
+                ),
                 const SizedBox(width: 16),
-                Flexible(
+                Expanded(
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: actionButtons,
@@ -2173,42 +2173,73 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.admin_panel_settings_outlined,
-                size: 20,
-                color: isDark ? gold : const Color(0xFF1E3A5F),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'NB Hub admins',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    color: isDark ? const Color(0xFFF5F0E8) : null,
+          InkWell(
+            onTap: () => setState(() => _hubAdminsExpanded = !_hubAdminsExpanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.admin_panel_settings_outlined,
+                  size: 20,
+                  color: isDark ? gold : const Color(0xFF1E3A5F),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'NB Hub admins',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: isDark ? const Color(0xFFF5F0E8) : null,
+                        ),
+                      ),
+                      if (!_hubAdminsExpanded && labels.isNotEmpty)
+                        Text(
+                          '(${labels.map((e) => e.fullName).join(', ')})',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
                   ),
                 ),
-              ),
-              if (_savingHubAdmins)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else
-                FilledButton.tonalIcon(
-                  onPressed: _openHubAdminsPicker,
-                  icon: const Icon(Icons.checklist_rtl, size: 18),
-                  label: Text(
-                    _hubAdminCodes.isEmpty
-                        ? 'Select admins'
-                        : '${_hubAdminCodes.length} selected',
+                if (_savingHubAdmins)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  FilledButton.tonalIcon(
+                    onPressed: _openHubAdminsPicker,
+                    icon: const Icon(Icons.checklist_rtl, size: 18),
+                    label: Text(
+                      _hubAdminCodes.isEmpty
+                          ? 'Select admins'
+                          : '${_hubAdminCodes.length} selected',
+                    ),
                   ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: _hubAdminsExpanded ? 'Collapse' : 'Expand admins',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _hubAdminsExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  ),
+                  onPressed: () => setState(() => _hubAdminsExpanded = !_hubAdminsExpanded),
                 ),
-            ],
+              ],
+            ),
           ),
+          if (_hubAdminsExpanded) ...[
           const SizedBox(height: 6),
           Text(
             'Grant Hub access per employee code, then choose CP / CA / MEMBER for each admin. Hub only shows those profiles.',
@@ -2335,6 +2366,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                 );
               }).toList(),
             ),
+          ],
           ],
         ],
       ),
@@ -2791,8 +2823,8 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           ),
         if (!isCompact)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 10),
-            margin: const EdgeInsets.only(top: 12),
+            margin: const EdgeInsets.fromLTRB(24, 12, 24, 6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: [
                 Checkbox(
@@ -2808,7 +2840,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                     });
                   },
                 ),
-                const SizedBox(width: 44), // Avatar space
+                const SizedBox(width: 50), // Avatar + spacing
                 const Expanded(
                   flex: 3,
                   child: Text(
@@ -2853,16 +2885,16 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             ),
           ),
         // List of partner rows
-        Expanded(
-          child: ListView.separated(
-            padding: EdgeInsets.fromLTRB(isCompact ? 14 : 24, isCompact ? 12 : 0, isCompact ? 14 : 24, 24),
-            itemCount: filtered.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final partner = filtered[index];
-              return isCompact ? _buildPartnerMobileCard(partner) : _buildPartnerSingleLineRow(partner);
-            },
-          ),
+        ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(isCompact ? 14 : 24, isCompact ? 12 : 0, isCompact ? 14 : 24, 24),
+          itemCount: filtered.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 8),
+          itemBuilder: (context, index) {
+            final partner = filtered[index];
+            return isCompact ? _buildPartnerMobileCard(partner) : _buildPartnerSingleLineRow(partner);
+          },
         ),
       ],
     );
@@ -3056,6 +3088,8 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     }
 
     return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(isCompact ? 12 : 24, 10, isCompact ? 12 : 24, 24),
       itemCount: filteredNodes.length,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
