@@ -282,6 +282,25 @@ export class HubApiService {
   }
 
   /**
+   * Move multiple partner records to trash in NB Hub.
+   */
+  async bulkDeletePartners(ids: string[]): Promise<{ deleted: number; failed: number }> {
+    const unique = [...new Set(ids.map((id) => String(id || '').trim()).filter(Boolean))];
+    let deleted = 0;
+    let failed = 0;
+    const chunkSize = 10;
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      const chunk = unique.slice(i, i + chunkSize);
+      const results = await Promise.allSettled(chunk.map((id) => this.deletePartner(id)));
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) deleted++;
+        else failed++;
+      }
+    }
+    return { deleted, failed };
+  }
+
+  /**
    * Fetch all trash / archived records from NB Hub.
    */
   async getTrashRecords(): Promise<HubTrashRecord[]> {

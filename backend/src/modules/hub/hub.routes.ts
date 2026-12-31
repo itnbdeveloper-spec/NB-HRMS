@@ -50,6 +50,7 @@ hubRouter.get('/profile/:identifier', hubController.getPartnerByIdentifier);
 // Collection operations
 hubRouter.get('/', hubController.getPartners);
 hubRouter.post('/', hubController.createPartner);
+hubRouter.post('/bulk-delete', hubController.bulkDeletePartners);
 
 // Item operations (fetch by email or username, update by ID, delete by ID)
 hubRouter.get('/:identifier', hubController.getPartnerByIdentifier);

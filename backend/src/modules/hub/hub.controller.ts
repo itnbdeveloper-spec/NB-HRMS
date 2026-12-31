@@ -318,6 +318,28 @@ export const hubController = {
   },
 
   /**
+   * POST /api/crm/partners/bulk-delete
+   * Move multiple partner records to trash in NB Hub.
+   */
+  async bulkDeletePartners(req: Request, res: Response) {
+    try {
+      const rawIds = req.body?.ids;
+      if (!Array.isArray(rawIds) || rawIds.length === 0) {
+        return res.status(400).json(fail('ids array is required'));
+      }
+      const ids = rawIds.map((v: unknown) => String(v || '').trim()).filter(Boolean);
+      if (ids.length === 0) {
+        return res.status(400).json(fail('At least one valid partner ID is required'));
+      }
+      const result = await hubApiService.bulkDeletePartners(ids);
+      res.json(ok(result));
+    } catch (err: any) {
+      console.error('[HubController.bulkDeletePartners]', err);
+      res.status(500).json(fail(err.message || 'Failed to bulk delete partners in NB Hub'));
+    }
+  },
+
+  /**
    * GET /api/crm/partners/trash/records
    * Get all archived / trash records.
    */

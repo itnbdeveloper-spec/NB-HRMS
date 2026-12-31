@@ -28,6 +28,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   List<HubPartner> _partners = [];
+  final Set<String> _selectedPartnerIds = {};
   List<EmployeeNameOption> _employees = [];
   String _selectedRoleFilter = 'ALL';
   String _searchQuery = '';
@@ -109,6 +110,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
       final admins = results[3] as ({List<String> employeeCodes, List<Map<String, dynamic>> admins});
       setState(() {
         _partners = results[0] as List<HubPartner>;
+        _selectedPartnerIds.removeWhere((id) => !_partners.any((p) => p.id == id));
         _employees = results[1] as List<EmployeeNameOption>;
         _hierarchyData = results[2] as List<Map<String, dynamic>>;
         _hubAdminCodes = admins.employeeCodes;
@@ -1436,6 +1438,89 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     );
   }
 
+  void _confirmBulkDeletePartners(List<HubPartner> selected) {
+    if (selected.isEmpty) return;
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        bool isDeleting = false;
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Row(
+                children: [
+                  Icon(Icons.delete_sweep_rounded, color: Colors.red),
+                  SizedBox(width: 8),
+                  Expanded(child: Text('Bulk Move to Trash?')),
+                ],
+              ),
+              content: Text(
+                'Are you sure you want to move ${selected.length} selected partner(s) to trash in NB Hub?\n\n'
+                'These records will be archived in NB Hub trash records.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isDeleting ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+                  onPressed: isDeleting
+                      ? null
+                      : () async {
+                          setDialogState(() => isDeleting = true);
+                          try {
+                            final repo = context.read<CrmRepository>();
+                            final res = await repo.bulkDeleteHubPartners(
+                              selected.map((p) => p.id).toList(),
+                            );
+                            final deleted = (res['deleted'] as num?)?.toInt() ?? selected.length;
+                            final failed = (res['failed'] as num?)?.toInt() ?? 0;
+                            if (!dialogCtx.mounted) return;
+                            Navigator.pop(dialogCtx);
+                            if (mounted) {
+                              setState(() => _selectedPartnerIds.clear());
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    failed > 0
+                                        ? '$deleted moved to trash, $failed failed.'
+                                        : '$deleted partner(s) moved to trash in NB Hub.',
+                                  ),
+                                  backgroundColor: failed > 0 ? Colors.orange.shade800 : Colors.green,
+                                ),
+                              );
+                              _loadPartners();
+                            }
+                          } catch (e) {
+                            setDialogState(() => isDeleting = false);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Bulk delete failed: $e'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  child: isDeleting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : Text('Move ${selected.length} to Trash'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _showPartnerProfile(HubPartner partner) {
     showDialog(
       context: context,
@@ -2599,48 +2684,144 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
       );
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final allFilteredSelected =
+        filtered.isNotEmpty && filtered.every((p) => _selectedPartnerIds.contains(p.id));
+    final selectedFiltered =
+        filtered.where((p) => _selectedPartnerIds.contains(p.id)).toList();
+
     return Column(
       children: [
+        if (selectedFiltered.isNotEmpty || isCompact)
+          Container(
+            width: double.infinity,
+            margin: EdgeInsets.fromLTRB(isCompact ? 14 : 24, 10, isCompact ? 14 : 24, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: selectedFiltered.isNotEmpty
+                  ? Colors.red.withValues(alpha: isDark ? 0.16 : 0.07)
+                  : (isDark ? const Color(0xFF1E1B18) : Colors.white),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selectedFiltered.isNotEmpty
+                    ? Colors.red.withValues(alpha: 0.35)
+                    : (isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+              ),
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (isCompact)
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        if (allFilteredSelected) {
+                          _selectedPartnerIds.removeAll(filtered.map((p) => p.id));
+                        } else {
+                          _selectedPartnerIds.addAll(filtered.map((p) => p.id));
+                        }
+                      });
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          value: allFilteredSelected,
+                          visualDensity: VisualDensity.compact,
+                          onChanged: (v) {
+                            setState(() {
+                              if (v == true) {
+                                _selectedPartnerIds.addAll(filtered.map((p) => p.id));
+                              } else {
+                                _selectedPartnerIds.removeAll(filtered.map((p) => p.id));
+                              }
+                            });
+                          },
+                        ),
+                        Text(
+                          'Select All (${filtered.length})',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (selectedFiltered.isNotEmpty) ...[
+                  Text(
+                    '${selectedFiltered.length} selected',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.red.shade700,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+                    label: const Text('Move Selected to Trash', style: TextStyle(fontSize: 12)),
+                    onPressed: () => _confirmBulkDeletePartners(selectedFiltered),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _selectedPartnerIds.clear()),
+                    child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ],
+            ),
+          ),
         if (!isCompact)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 10),
             margin: const EdgeInsets.only(top: 12),
-            child: const Row(
+            child: Row(
               children: [
-                SizedBox(width: 48), // Avatar space
-                Expanded(
+                Checkbox(
+                  value: allFilteredSelected,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (v) {
+                    setState(() {
+                      if (v == true) {
+                        _selectedPartnerIds.addAll(filtered.map((p) => p.id));
+                      } else {
+                        _selectedPartnerIds.removeAll(filtered.map((p) => p.id));
+                      }
+                    });
+                  },
+                ),
+                const SizedBox(width: 44), // Avatar space
+                const Expanded(
                   flex: 3,
                   child: Text(
                     'PARTNER & FIRM',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
                   ),
                 ),
-                SizedBox(width: 12),
-                Expanded(
+                const SizedBox(width: 12),
+                const Expanded(
                   flex: 2,
                   child: Text(
                     'ROLE & STATUS',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
                   ),
                 ),
-                SizedBox(width: 12),
-                Expanded(
+                const SizedBox(width: 12),
+                const Expanded(
                   flex: 3,
                   child: Text(
                     'CONTACT INFO',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
                   ),
                 ),
-                SizedBox(width: 12),
-                Expanded(
+                const SizedBox(width: 12),
+                const Expanded(
                   flex: 2,
                   child: Text(
                     'LOCATION & PAN',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
                   ),
                 ),
-                SizedBox(width: 8),
-                SizedBox(
+                const SizedBox(width: 8),
+                const SizedBox(
                   width: 110,
                   child: Text(
                     'ACTIONS',
@@ -2695,6 +2876,19 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             children: [
               Row(
                 children: [
+                  Checkbox(
+                    value: _selectedPartnerIds.contains(partner.id),
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (v) {
+                      setState(() {
+                        if (v == true) {
+                          _selectedPartnerIds.add(partner.id);
+                        } else {
+                          _selectedPartnerIds.remove(partner.id);
+                        }
+                      });
+                    },
+                  ),
                   CircleAvatar(
                     radius: 18,
                     backgroundColor: roleColor.withValues(alpha: 0.14),
@@ -3340,6 +3534,20 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: [
+                Checkbox(
+                  value: _selectedPartnerIds.contains(partner.id),
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (v) {
+                    setState(() {
+                      if (v == true) {
+                        _selectedPartnerIds.add(partner.id);
+                      } else {
+                        _selectedPartnerIds.remove(partner.id);
+                      }
+                    });
+                  },
+                ),
+                const SizedBox(width: 4),
                 // 1. Avatar
                 CircleAvatar(
                   radius: 17,

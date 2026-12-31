@@ -1731,6 +1731,14 @@ class CrmRepository {
     );
   }
 
+  Future<Map<String, dynamic>> bulkDeleteHubPartners(List<String> ids) async {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'crm/partners/bulk-delete',
+      data: {'ids': ids},
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+  }
+
   Future<CrmLead> markLeadUnique(String leadId) async {
     return _dio.postEnvelope<CrmLead>(
       'crm/leads/$leadId/mark-unique',
