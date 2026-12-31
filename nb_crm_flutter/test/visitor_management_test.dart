@@ -239,6 +239,25 @@ void main() {
       expect(customConfig.requirePhoto, isTrue);
     });
 
+    test('Returning profile defaults sales manager to telecaller and parses visit number', () {
+      final profile = ReturningVisitorProfile.fromJson({
+        'visitorName': 'Asha Shah',
+        'phoneNumber': '9876543210',
+        'visitorType': 'CLIENT',
+        'crmLeadId': 'lead-1',
+        'crmLeadStatus': 'SCHEDULED_VISIT',
+        'crmLeadTelecallerId': 21,
+        'crmLeadTelecallerName': 'Riya Telecaller',
+        'defaultSalesManagerId': 21,
+        'lastSiteVisitNumber': 1,
+        'nextSiteVisitNumber': 2,
+      });
+      expect(profile.deskDefaultManagerId, 21);
+      expect(profile.crmLeadTelecallerName, 'Riya Telecaller');
+      expect(profile.nextSiteVisitNumber, 2);
+      expect(profile.canTransferCustomerToCp, isTrue);
+    });
+
     test('Business Diary manage permission requires DESK_MANAGE or BUSINESS_DIARY_MANAGE (not bare DESK_CHECKIN)', () {
       const checkInOnly = {'DESK_CHECKIN': ['READ', 'WRITE']};
       const deskManage = {'DESK_MANAGE': ['READ', 'WRITE']};

@@ -27,6 +27,11 @@ import {
   resolveWorkflowForType,
   type VisitorTypeWorkflowConfig,
 } from './visitorWorkflows';
+import {
+  defaultDeskSalesManagerId,
+  managerChangeRequiresReason,
+  shouldSyncSalesLeadOnCheckIn,
+} from './visitorSalesDesk';
 
 const CP_VISITOR_TYPES = new Set([
   'CHANNEL_PARTNER',
@@ -137,6 +142,7 @@ export interface CheckInVisitorInput {
   sendWhatsApp?: boolean;
   isSiteVisit?: boolean;
   siteVisitNumber?: number | null;
+  managerChangeReason?: string | null;
 }
 
 function needsCompanyClient(visitorType: string, workflows?: VisitorTypeWorkflowConfig[]) {
@@ -653,6 +659,305 @@ export const visitorService = {
     return newLead.id;
   },
 
+  async employeeName(employeeId?: number | null): Promise<string | null> {
+    const id = Number(employeeId);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const emp = await prisma.employee.findUnique({
+      where: { id },
+      include: { generalInfo: { select: { fullName: true } } },
+    });
+    return emp?.generalInfo?.fullName || (emp ? `Employee #${emp.id}` : null);
+  },
+
+  async nextSiteVisitNumberForPhone(phone?: string | null): Promise<number> {
+    const p10 = last10(phone);
+    if (p10.length < 10) return 1;
+    const priorSiteVisits = await (prisma as any).visitorLog.findMany({
+      where: {
+        isSiteVisit: true,
+        isTest: false,
+        phoneNumber: { endsWith: p10 },
+        status: { in: ['CHECKED_IN', 'CHECKED_OUT'] },
+      },
+      select: { siteVisitNumber: true },
+    });
+    const maxPrior = priorSiteVisits.reduce(
+      (max: number, r: any) => Math.max(max, Number(r.siteVisitNumber) || 1),
+      0,
+    );
+    return Math.max(maxPrior, priorSiteVisits.length) + 1;
+  },
+
+  async applyDeskSalesAssignment(params: {
+    visitorName: string;
+    phone: string;
+    crmLeadId?: string | null;
+    visitorType?: string | null;
+    isSiteVisit: boolean;
+    assignedToId: number;
+    handledById?: number | null;
+    managerChangeReason?: string | null;
+    remarks?: string | null;
+    receptionistId?: string | null;
+    siteVisitNumber?: number | null;
+  }): Promise<string | null> {
+    const phone10 = last10(params.phone);
+    let existing = params.crmLeadId
+      ? await prisma.crmLead.findUnique({ where: { id: params.crmLeadId } })
+      : null;
+    if (!existing && phone10.length >= 10) {
+      existing = await prisma.crmLead.findFirst({
+        where: { isDeleted: false, phone: { contains: phone10 } },
+        orderBy: { updatedAt: 'desc' },
+      });
+    }
+
+    if (!existing && !params.isSiteVisit) return params.crmLeadId ?? null;
+
+    const selectedAssignedId = Number(params.assignedToId);
+    if (!Number.isFinite(selectedAssignedId) || selectedAssignedId <= 0) {
+      throw new Error('Sales manager (Allocated to) is required for site visit check-in');
+    }
+    const assignedEmp = await prisma.employee.findUnique({
+      where: { id: selectedAssignedId },
+      include: { generalInfo: { select: { fullName: true } } },
+    });
+    if (!assignedEmp) throw new Error('Selected sales manager was not found');
+
+    const handledId = Number(params.handledById) > 0 ? Number(params.handledById) : selectedAssignedId;
+    const handledName = (await this.employeeName(handledId)) || assignedEmp.generalInfo?.fullName || `Employee #${handledId}`;
+    const assignedName = assignedEmp.generalInfo?.fullName || `Employee #${assignedEmp.id}`;
+    const now = new Date();
+    const visitNum = params.siteVisitNumber && params.siteVisitNumber > 0
+      ? params.siteVisitNumber
+      : await this.nextSiteVisitNumberForPhone(params.phone);
+    const reason = String(params.managerChangeReason || '').trim();
+
+    if (existing) {
+      const currentAssigned = existing.assignedToId;
+      const needsReason = managerChangeRequiresReason({
+        selectedAssignedToId: selectedAssignedId,
+        currentAssignedToId: currentAssigned,
+        telecallerId: existing.telecallerId,
+      });
+      if (needsReason && !reason) {
+        throw new Error('Reason is required when changing the sales manager');
+      }
+      const nextAssignedId = needsReason || !currentAssigned ? selectedAssignedId : currentAssigned;
+      const custom = (existing.customFields as Record<string, any>) || {};
+      const previousVisits: any[] = Array.isArray(custom.siteVisits) ? [...custom.siteVisits] : [];
+      const history = Array.isArray(custom.managerChangeHistory) ? [...custom.managerChangeHistory] : [];
+      if (needsReason) {
+        history.push({
+          at: now.toISOString(),
+          fromId: currentAssigned ?? existing.telecallerId ?? null,
+          toId: selectedAssignedId,
+          reason,
+          visitNumber: visitNum,
+        });
+      }
+      previousVisits.push({
+        visitNumber: visitNum,
+        visitedAt: now.toISOString(),
+        salesRepId: nextAssignedId,
+        salesRepName: (await this.employeeName(nextAssignedId)) || assignedName,
+        handledById: handledId,
+        handledByName: handledName,
+        telecallerId: existing.telecallerId ?? null,
+        managerChangeReason: needsReason ? reason : null,
+        remarks: params.remarks?.trim() || null,
+      });
+
+      await prisma.crmLead.update({
+        where: { id: existing.id },
+        data: {
+          assignedToId: nextAssignedId,
+          status: 'SITE_VISIT_DONE',
+          visitedAt: now,
+          scheduledVisitAt: existing.scheduledVisitAt || now,
+          customFields: {
+            ...custom,
+            siteVisitCount: visitNum,
+            siteVisits: previousVisits,
+            currentlyHandledById: handledId,
+            currentlyHandledByName: handledName,
+            managerChangeHistory: history,
+          },
+        },
+      });
+
+      await prisma.crmFollowUp.create({
+        data: {
+          leadId: existing.id,
+          scheduledDate: now,
+          scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          status: 'COMPLETED',
+          remarks: `Visitor Desk site visit #${visitNum}. Allocated to ${(await this.employeeName(nextAssignedId)) || assignedName}. Handled by ${handledName}.${needsReason ? ` Manager change: ${reason}.` : ''}${params.remarks?.trim() ? ` Notes: ${params.remarks.trim()}` : ''}`,
+          assignedToId: handledId,
+          createdById: params.receptionistId || null,
+        },
+      });
+
+      try {
+        emitErpUpdate('crm', 'leads', 'visitor-checkin');
+      } catch (_) {}
+      return existing.id;
+    }
+
+    const defaultCamp = await crmService.ensureDefaultCampaign('PRE_SALES');
+    const newLead = await prisma.crmLead.create({
+      data: {
+        campaignId: defaultCamp.id,
+        phone: phone10.length >= 10 ? phone10 : params.phone,
+        name: params.visitorName.trim() || 'Walk-in visitor',
+        status: 'SITE_VISIT_DONE',
+        scheduledVisitAt: now,
+        visitedAt: now,
+        assignedToId: selectedAssignedId,
+        leadSource: 'Walk IN',
+        createdById: params.receptionistId || null,
+        customFields: {
+          siteVisitCount: visitNum,
+          currentlyHandledById: handledId,
+          currentlyHandledByName: handledName,
+          siteVisits: [
+            {
+              visitNumber: visitNum,
+              visitedAt: now.toISOString(),
+              salesRepId: selectedAssignedId,
+              salesRepName: assignedName,
+              handledById: handledId,
+              handledByName: handledName,
+              remarks: params.remarks?.trim() || null,
+            },
+          ],
+        },
+      },
+    });
+    await prisma.crmFollowUp.create({
+      data: {
+        leadId: newLead.id,
+        scheduledDate: now,
+        scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        status: 'COMPLETED',
+        remarks: `Visitor Desk site visit #${visitNum}. Assigned to ${assignedName}. Handled by ${handledName}.`,
+        assignedToId: handledId,
+        createdById: params.receptionistId || null,
+      },
+    });
+    try {
+      emitErpUpdate('crm', 'leads', 'visitor-checkin');
+    } catch (_) {}
+    return newLead.id;
+  },
+
+  async cancelExpectedVisitsForLead(leadId: string) {
+    if (!leadId) return;
+    await (prisma as any).visitorLog.updateMany({
+      where: { crmLeadId: leadId, status: 'EXPECTED' },
+      data: { status: 'CANCELLED', cancelledAt: new Date() },
+    });
+  },
+
+  async ensureExpectedVisitFromCrmLead(lead: {
+    id: string;
+    name?: string | null;
+    phone?: string | null;
+    status?: string | null;
+    scheduledVisitAt?: Date | string | null;
+    assignedToId?: number | null;
+    telecallerId?: number | null;
+    hubPartnerId?: string | null;
+    channelPartnerName?: string | null;
+    scope?: string | null;
+  }) {
+    if (!lead?.id || lead.status !== 'SCHEDULED_VISIT') return null;
+    const phone = normalizeIndianMobile(lead.phone) || String(lead.phone || '').trim();
+    if (!phone) return null;
+    const phone10 = last10(phone);
+    const expectedAt = lead.scheduledVisitAt ? new Date(lead.scheduledVisitAt) : new Date();
+    const hostId =
+      defaultDeskSalesManagerId({
+        assignedToId: lead.assignedToId,
+        telecallerId: lead.telecallerId,
+      }) ||
+      lead.telecallerId ||
+      lead.assignedToId;
+    const resolvedHostId = Number(hostId);
+    if (!Number.isFinite(resolvedHostId) || resolvedHostId <= 0) return null;
+
+    const existingExpected = await (prisma as any).visitorLog.findFirst({
+      where: {
+        status: 'EXPECTED',
+        isTest: false,
+        OR: [
+          { crmLeadId: lead.id },
+          ...(phone10.length >= 10 ? [{ phoneNumber: { endsWith: phone10 }, isSiteVisit: true }] : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const nextVisit = await this.nextSiteVisitNumberForPhone(phone);
+    const hostName = await this.employeeName(resolvedHostId);
+    const payload = {
+      visitorName: String(lead.name || 'Scheduled visitor').trim(),
+      phoneNumber: phone,
+      visitorType: lead.hubPartnerId ? 'CP_CUSTOMER' : 'CLIENT',
+      purpose: 'SITE_VISIT',
+      isSiteVisit: true,
+      siteVisitNumber: nextVisit,
+      hostEmployeeId: resolvedHostId,
+      assignedToEmployeeId: lead.assignedToId ?? resolvedHostId,
+      assignedToName: hostName,
+      currentlyHandledById: resolvedHostId,
+      currentlyHandledByName: hostName,
+      crmLeadId: lead.id,
+      hubPartnerId: lead.hubPartnerId || null,
+      referredByCpName: lead.channelPartnerName || null,
+      status: 'EXPECTED',
+      expectedAt,
+      checkInTime: expectedAt,
+      remarks: 'Scheduled site visit from CRM',
+    };
+
+    if (existingExpected) {
+      return (prisma as any).visitorLog.update({
+        where: { id: existingExpected.id },
+        data: payload,
+      });
+    }
+    return (prisma as any).visitorLog.create({ data: payload });
+  },
+
+  async syncScheduledCrmVisitsToExpected() {
+    const leads = await prisma.crmLead.findMany({
+      where: {
+        isDeleted: false,
+        status: 'SCHEDULED_VISIT',
+        phone: { not: '' },
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        status: true,
+        scheduledVisitAt: true,
+        assignedToId: true,
+        telecallerId: true,
+        hubPartnerId: true,
+        channelPartnerName: true,
+        scope: true,
+      },
+      take: 500,
+    });
+    for (const lead of leads) {
+      try {
+        await this.ensureExpectedVisitFromCrmLead(lead);
+      } catch (_) {}
+    }
+  },
+
   async checkIn(input: CheckInVisitorInput, receptionistId?: string) {
     if (!String(input.visitorName || '').trim()) {
       throw new Error('Visitor name is required');
@@ -708,7 +1013,10 @@ export const visitorService = {
     if (!hostExists) {
       throw new Error('Selected host employee was not found');
     }
-    const needsAssigned = wf.requiresAssignedStaff;
+    const isSiteVisitEarly =
+      Boolean(input.isSiteVisit) ||
+      String(input.purpose || '').trim().toUpperCase() === 'SITE_VISIT';
+    const needsAssigned = wf.requiresAssignedStaff || isSiteVisitEarly || Boolean(input.crmLeadId);
     const assignedToId = needsAssigned ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
     const handledById = input.currentlyHandledById ?? (needsAssigned ? assignedToId : null) ?? effectiveHostId;
 
@@ -768,15 +1076,6 @@ export const visitorService = {
       ? (input.referredByCpName?.trim() || input.companyName?.trim() || null)
       : (isCp && !isNewCp ? resolvedCpName : null);
 
-    const linkedCrmLeadId = input.crmLeadId?.trim() || null;
-    // Visitor Desk only records entries; CRM leads are generated exclusively from CRM Pre-Sales.
-
-    const membersCount = Math.max(1, Math.min(500, Math.floor(Number(input.membersCount) || 1)));
-    // Only scheduled (EXPECTED) visits receive an entry code; walk-ins and QR tokens do not generate passes.
-    const entryCode = !checkInNow ? await this.generateEntryCode() : null;
-
-    const via = checkInNow ? (input.checkInVia || 'DESK') : null;
-
     const isSiteVisit =
       Boolean(input.isSiteVisit) ||
       String(input.purpose || '').trim().toUpperCase() === 'SITE_VISIT';
@@ -793,6 +1092,7 @@ export const visitorService = {
               isSiteVisit: true,
               isTest: false,
               phoneNumber: { endsWith: p10 },
+              status: { in: ['CHECKED_IN', 'CHECKED_OUT'] },
             },
             select: { siteVisitNumber: true },
           });
@@ -806,6 +1106,36 @@ export const visitorService = {
         }
       }
     }
+
+    let linkedCrmLeadId = input.crmLeadId?.trim() || null;
+    if (checkInNow && shouldSyncSalesLeadOnCheckIn({
+      isSiteVisit,
+      crmLeadId: linkedCrmLeadId,
+      visitorType,
+    })) {
+      if (!assignedToId) {
+        throw new Error('Sales manager (Allocated to) is required for site visit check-in');
+      }
+      linkedCrmLeadId = await this.applyDeskSalesAssignment({
+        visitorName: input.visitorName.trim(),
+        phone,
+        crmLeadId: linkedCrmLeadId,
+        visitorType,
+        isSiteVisit,
+        assignedToId,
+        handledById,
+        managerChangeReason: input.managerChangeReason,
+        remarks: input.remarks,
+        receptionistId,
+        siteVisitNumber,
+      });
+    }
+
+    const membersCount = Math.max(1, Math.min(500, Math.floor(Number(input.membersCount) || 1)));
+    // Only scheduled (EXPECTED) visits receive an entry code; walk-ins and QR tokens do not generate passes.
+    const entryCode = !checkInNow ? await this.generateEntryCode() : null;
+
+    const via = checkInNow ? (input.checkInVia || 'DESK') : null;
 
     const row = await (prisma as any).visitorLog.create({
       data: {
@@ -892,6 +1222,15 @@ export const visitorService = {
     } catch (_) {}
 
     if (linkedCrmLeadId) {
+      if (row.crmLeadId !== linkedCrmLeadId) {
+        try {
+          await (prisma as any).visitorLog.update({
+            where: { id: row.id },
+            data: { crmLeadId: linkedCrmLeadId },
+          });
+          row.crmLeadId = linkedCrmLeadId;
+        } catch (_) {}
+      }
       void this.notifyLeadInVisitorDeskChat({ visitor: row, crmLeadId: linkedCrmLeadId }).catch(() => {});
     }
 
@@ -1184,6 +1523,11 @@ export const visitorService = {
       hostEmployeeId?: number | null;
       hostName?: string | null;
       remarks?: string | null;
+      assignedToEmployeeId?: number | null;
+      assignedToName?: string | null;
+      currentlyHandledById?: number | null;
+      currentlyHandledByName?: string | null;
+      managerChangeReason?: string | null;
     },
   ) {
     const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
@@ -1197,8 +1541,43 @@ export const visitorService = {
     const effectiveBuildingName = existing.buildingName || opts?.buildingName || null;
     this.requireBuildingForInOut(effectiveBuildingId, effectiveBuildingName);
 
-    // Visitor Desk only records check-ins; CRM leads are generated exclusively from CRM Pre-Sales.
-    const linkedCrmLeadId: string | null = existing.crmLeadId ?? null;
+    let linkedCrmLeadId: string | null = existing.crmLeadId ?? null;
+    const expectedIsSiteVisit =
+      typeof opts?.isSiteVisit === 'boolean' ? opts.isSiteVisit : Boolean(existing.isSiteVisit);
+    const expectedAssignedId =
+      opts?.assignedToEmployeeId != null && Number.isFinite(Number(opts.assignedToEmployeeId))
+        ? Number(opts.assignedToEmployeeId)
+        : opts?.hostEmployeeId != null && Number.isFinite(Number(opts.hostEmployeeId))
+          ? Number(opts.hostEmployeeId)
+          : (existing.assignedToEmployeeId ?? existing.hostEmployeeId);
+    const expectedHandledId =
+      opts?.currentlyHandledById != null && Number.isFinite(Number(opts.currentlyHandledById))
+        ? Number(opts.currentlyHandledById)
+        : expectedAssignedId;
+    if (
+      shouldSyncSalesLeadOnCheckIn({
+        isSiteVisit: expectedIsSiteVisit,
+        crmLeadId: linkedCrmLeadId,
+        visitorType: existing.visitorType,
+      })
+    ) {
+      if (!expectedAssignedId) {
+        throw new Error('Sales manager (Allocated to) is required for site visit check-in');
+      }
+      linkedCrmLeadId = await this.applyDeskSalesAssignment({
+        visitorName: existing.visitorName,
+        phone: existing.phoneNumber,
+        crmLeadId: linkedCrmLeadId,
+        visitorType: existing.visitorType,
+        isSiteVisit: expectedIsSiteVisit,
+        assignedToId: expectedAssignedId,
+        handledById: expectedHandledId,
+        managerChangeReason: opts?.managerChangeReason,
+        remarks: opts?.remarks ?? existing.remarks,
+        receptionistId: existing.receptionistId,
+        siteVisitNumber: opts?.siteVisitNumber ?? existing.siteVisitNumber,
+      });
+    }
 
     const nextHostId =
       opts?.hostEmployeeId != null && Number.isFinite(Number(opts.hostEmployeeId))
@@ -1220,9 +1599,18 @@ export const visitorService = {
         ...(nextSvNum !== undefined ? { siteVisitNumber: nextSvNum } : {}),
         ...(opts?.purpose && opts.purpose.trim() ? { purpose: opts.purpose.trim() } : {}),
         ...(nextHostId !== undefined ? { hostEmployeeId: nextHostId } : {}),
-        ...(opts?.hostName && opts.hostName.trim() ? { hostName: opts.hostName.trim() } : {}),
         ...(opts?.remarks && opts.remarks.trim() ? { remarks: opts.remarks.trim() } : {}),
         ...(linkedCrmLeadId && linkedCrmLeadId !== existing.crmLeadId ? { crmLeadId: linkedCrmLeadId } : {}),
+        ...(expectedAssignedId ? { assignedToEmployeeId: expectedAssignedId } : {}),
+        ...(opts?.assignedToName && opts.assignedToName.trim()
+          ? { assignedToName: opts.assignedToName.trim() }
+          : opts?.hostName && opts.hostName.trim()
+            ? { assignedToName: opts.hostName.trim() }
+            : {}),
+        ...(expectedHandledId ? { currentlyHandledById: expectedHandledId } : {}),
+        ...(opts?.currentlyHandledByName && opts.currentlyHandledByName.trim()
+          ? { currentlyHandledByName: opts.currentlyHandledByName.trim() }
+          : {}),
         ...(existing.buildingId ? {} : { buildingId: effectiveBuildingId, buildingName: effectiveBuildingName }),
         ...(existing.codeUsedAt ? {} : { codeUsedAt: now }),
       },
@@ -1521,7 +1909,11 @@ export const visitorService = {
       leadOr.length
         ? prisma.crmLead.findMany({
             where: { isDeleted: false, OR: leadOr },
-            include: { cpTransfers: { orderBy: { transferredAt: 'desc' } } },
+            include: {
+              cpTransfers: { orderBy: { transferredAt: 'desc' } },
+              assignedTo: { include: { generalInfo: { select: { fullName: true, designation: true } } } },
+              telecaller: { include: { generalInfo: { select: { fullName: true, designation: true } } } },
+            },
             orderBy: { updatedAt: 'desc' },
             take: 15,
           }).catch(() => [])
@@ -1637,6 +2029,7 @@ export const visitorService = {
           isSiteVisit: true,
           isTest: false,
           phoneNumber: { endsWith: lookupPhone10 },
+          status: { in: ['CHECKED_IN', 'CHECKED_OUT'] },
         },
         select: { siteVisitNumber: true },
       });
@@ -1656,6 +2049,15 @@ export const visitorService = {
           crmLeadCpName: crmLead.channelPartnerName ?? null,
           crmLeadHubPartnerId: crmLead.hubPartnerId ?? null,
           crmLeadCpTransfers: crmLead.cpTransfers ?? [],
+          crmLeadAssignedToId: crmLead.assignedToId ?? null,
+          crmLeadAssignedToName: crmLead.assignedTo?.generalInfo?.fullName ?? null,
+          crmLeadTelecallerId: crmLead.telecallerId ?? null,
+          crmLeadTelecallerName: crmLead.telecaller?.generalInfo?.fullName ?? null,
+          crmLeadScheduledVisitAt: crmLead.scheduledVisitAt ?? null,
+          defaultSalesManagerId: defaultDeskSalesManagerId({
+            assignedToId: crmLead.assignedToId,
+            telecallerId: crmLead.telecallerId,
+          }),
         }
       : {};
 
@@ -1714,12 +2116,29 @@ export const visitorService = {
       lastSiteVisitNumber,
       nextSiteVisitNumber,
       lastVisitDate: recent?.checkInTime ?? crmLead?.visitedAt ?? null,
-      lastHostId: crmLead?.assignedToId ?? recent?.hostEmployeeId ?? null,
+      lastHostId:
+        defaultDeskSalesManagerId({
+          assignedToId: crmLead?.assignedToId,
+          telecallerId: crmLead?.telecallerId,
+        }) ??
+        crmLead?.assignedToId ??
+        recent?.hostEmployeeId ??
+        null,
       isChannelPartner: Boolean(bestCp),
       isVisitorCp: recent?.visitorType === 'VISITOR_CP' && !recent?.clientName,
       hubPartnerId: recent?.hubPartnerId ?? null,
-      assignedToEmployeeId: crmLead?.assignedToId ?? recent?.assignedToEmployeeId ?? null,
-      assignedToName: recent?.assignedToName ?? null,
+      assignedToEmployeeId:
+        defaultDeskSalesManagerId({
+          assignedToId: crmLead?.assignedToId,
+          telecallerId: crmLead?.telecallerId,
+        }) ??
+        recent?.assignedToEmployeeId ??
+        null,
+      assignedToName:
+        crmLead?.assignedTo?.generalInfo?.fullName ??
+        crmLead?.telecaller?.generalInfo?.fullName ??
+        recent?.assignedToName ??
+        null,
       isNewCp: recent?.isNewCp === true,
       referredByCpId: recent?.referredByCpId ?? null,
       referredByCpName: recent?.referredByCpName ?? null,
@@ -1743,6 +2162,9 @@ export const visitorService = {
     limit?: number;
     offset?: number;
   }) {
+    try {
+      await this.syncScheduledCrmVisitsToExpected();
+    } catch (_) {}
     const where: any = {};
 
     if (query?.status && query.status !== 'ALL') {
@@ -1757,13 +2179,17 @@ export const visitorService = {
       ? visitorTypesForProfiles(query.partnerAdminProfiles)
       : [];
 
+    const crmExpectedScope = { status: 'EXPECTED', crmLeadId: { not: null } };
     if (query?.buildingId && partnerTypes.length) {
       where.AND = [
         ...(Array.isArray(where.AND) ? where.AND : []),
-        { OR: [{ buildingId: query.buildingId }, { visitorType: { in: partnerTypes } }] },
+        { OR: [{ buildingId: query.buildingId }, { visitorType: { in: partnerTypes } }, crmExpectedScope] },
       ];
     } else if (query?.buildingId) {
-      where.buildingId = query.buildingId;
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        { OR: [{ buildingId: query.buildingId }, crmExpectedScope] },
+      ];
     } else if (partnerTypes.length) {
       where.visitorType = { in: partnerTypes };
     }
@@ -1797,6 +2223,9 @@ export const visitorService = {
   },
 
   async getStats(subOrganization?: string, buildingId?: string, partnerAdminProfiles?: HubAdminProfile[]) {
+    try {
+      await this.syncScheduledCrmVisitsToExpected();
+    } catch (_) {}
     const todayStart = startOfKolkataDay(new Date());
     const tomorrowStart = new Date(endOfKolkataDay(todayStart).getTime() + 1);
 
@@ -1805,10 +2234,11 @@ export const visitorService = {
     const partnerTypes = partnerAdminProfiles?.length
       ? visitorTypesForProfiles(partnerAdminProfiles)
       : [];
+    const crmExpectedScope = { status: 'EXPECTED', crmLeadId: { not: null } };
     if (buildingId && partnerTypes.length) {
-      whereBase.OR = [{ buildingId }, { visitorType: { in: partnerTypes } }];
+      whereBase.OR = [{ buildingId }, { visitorType: { in: partnerTypes } }, crmExpectedScope];
     } else if (buildingId) {
-      whereBase.buildingId = buildingId;
+      whereBase.OR = [{ buildingId }, crmExpectedScope];
     } else if (partnerTypes.length) {
       whereBase.visitorType = { in: partnerTypes };
     }
@@ -1825,7 +2255,6 @@ export const visitorService = {
         where: {
           ...whereBase,
           status: 'EXPECTED',
-          checkInTime: { gte: todayStart, lt: tomorrowStart },
         },
       }),
       (prisma as any).visitorLog.count({

@@ -379,6 +379,12 @@ class ReturningVisitorProfile {
   final String? crmLeadCpName;
   final String? crmLeadHubPartnerId;
   final List<Map<String, dynamic>> crmLeadCpTransfers;
+  final int? crmLeadAssignedToId;
+  final String? crmLeadAssignedToName;
+  final int? crmLeadTelecallerId;
+  final String? crmLeadTelecallerName;
+  final DateTime? crmLeadScheduledVisitAt;
+  final int? defaultSalesManagerId;
   final int matchScore;
   final List<String> matchedFields;
   final List<Map<String, dynamic>> cpCandidates;
@@ -412,6 +418,12 @@ class ReturningVisitorProfile {
     this.crmLeadCpName,
     this.crmLeadHubPartnerId,
     this.crmLeadCpTransfers = const [],
+    this.crmLeadAssignedToId,
+    this.crmLeadAssignedToName,
+    this.crmLeadTelecallerId,
+    this.crmLeadTelecallerName,
+    this.crmLeadScheduledVisitAt,
+    this.defaultSalesManagerId,
     this.matchScore = 0,
     this.matchedFields = const [],
     this.cpCandidates = const [],
@@ -433,6 +445,9 @@ class ReturningVisitorProfile {
   /// Transfer UI is only for CP customers (leads referred by a CP), not the CP themselves.
   bool get canTransferCustomerToCp =>
       crmLeadId != null && crmLeadId!.isNotEmpty && !isCpSelf;
+
+  int? get deskDefaultManagerId =>
+      defaultSalesManagerId ?? crmLeadAssignedToId ?? crmLeadTelecallerId ?? assignedToEmployeeId;
 
   factory ReturningVisitorProfile.fromJson(Map<String, dynamic> json) {
     final rawTransfers = json['crmLeadCpTransfers'];
@@ -463,6 +478,14 @@ class ReturningVisitorProfile {
       crmLeadStatus: json['crmLeadStatus']?.toString(),
       crmLeadCpName: json['crmLeadCpName']?.toString(),
       crmLeadHubPartnerId: json['crmLeadHubPartnerId']?.toString(),
+      crmLeadAssignedToId: (json['crmLeadAssignedToId'] as num?)?.toInt(),
+      crmLeadAssignedToName: json['crmLeadAssignedToName']?.toString(),
+      crmLeadTelecallerId: (json['crmLeadTelecallerId'] as num?)?.toInt(),
+      crmLeadTelecallerName: json['crmLeadTelecallerName']?.toString(),
+      crmLeadScheduledVisitAt: json['crmLeadScheduledVisitAt'] != null
+          ? DateTime.tryParse(json['crmLeadScheduledVisitAt'].toString())
+          : null,
+      defaultSalesManagerId: (json['defaultSalesManagerId'] as num?)?.toInt(),
       crmLeadCpTransfers: rawTransfers is List
           ? rawTransfers.map((e) => Map<String, dynamic>.from(e as Map)).toList()
           : const [],

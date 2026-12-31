@@ -727,6 +727,11 @@ visitorRouter.patch(
         hostEmployeeId: req.body?.hostEmployeeId,
         hostName: req.body?.hostName,
         remarks: req.body?.remarks,
+        assignedToEmployeeId: req.body?.assignedToEmployeeId,
+        assignedToName: req.body?.assignedToName,
+        currentlyHandledById: req.body?.currentlyHandledById,
+        currentlyHandledByName: req.body?.currentlyHandledByName,
+        managerChangeReason: req.body?.managerChangeReason,
       },
     );
     return res.json(ok(visitor));

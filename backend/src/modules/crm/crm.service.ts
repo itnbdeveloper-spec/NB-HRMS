@@ -4692,6 +4692,17 @@ export const crmService = {
       })
       .catch((err) => console.error('[CRM WhatsApp Hook Error - Status Update]:', err));
 
+    try {
+      const { visitorService } = await import('../visitors/visitor.service');
+      if (status === 'SCHEDULED_VISIT') {
+        await visitorService.ensureExpectedVisitFromCrmLead(updatedLead);
+      } else if (status === 'NOT_INTERESTED' || status === 'SITE_VISIT_DONE') {
+        await visitorService.cancelExpectedVisitsForLead(leadId);
+      }
+    } catch (deskErr) {
+      console.error('[Visitor Desk] Failed to sync scheduled visit to Expected:', deskErr);
+    }
+
     if (existing.scope === 'NB_FINSERVE') {
       const [hydrated] = await hydrateLeadsWithLoanApplications([updatedLead]);
       return hydrated;
@@ -4886,6 +4897,18 @@ export const crmService = {
       }
     } catch (whErr) {
       console.error('[CRM WhatsApp Hook Error in updateLead]:', whErr);
+    }
+
+    try {
+      const { visitorService } = await import('../visitors/visitor.service');
+      const nextStatus = String(updated.status || '');
+      if (nextStatus === 'SCHEDULED_VISIT') {
+        await visitorService.ensureExpectedVisitFromCrmLead(updated);
+      } else if (nextStatus === 'NOT_INTERESTED' || nextStatus === 'SITE_VISIT_DONE') {
+        await visitorService.cancelExpectedVisitsForLead(leadId);
+      }
+    } catch (deskErr) {
+      console.error('[Visitor Desk] Failed to sync lead visit to Expected:', deskErr);
     }
 
     if (existing.scope === 'NB_FINSERVE') {

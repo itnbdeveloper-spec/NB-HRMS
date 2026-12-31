@@ -161,6 +161,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   final _membersCountCtrl = TextEditingController(text: '1');
   final _memberNamesCtrl = TextEditingController();
   final _siteVisitNumberCtrl = TextEditingController(text: '1');
+  final _managerChangeReasonCtrl = TextEditingController();
   bool _isSiteVisit = false;
 
   String _selectedVisitorType = 'VISITOR';
@@ -261,6 +262,23 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     return wf.workflowMode == 'CP_CUSTOMER' || wf.showReferringCpPicker;
   }
 
+  bool get _asksSalesManager =>
+      _activeWorkflow.requiresAssignedStaff ||
+      _isCpCustomerType ||
+      _isSiteVisit ||
+      _returningProfile?.crmLeadId != null;
+
+  bool _managerChangeNeedsReason(int? selectedId) {
+    if (selectedId == null) return false;
+    final profile = _returningProfile;
+    if (profile == null) return false;
+    final current = profile.crmLeadAssignedToId;
+    if (current != null && current > 0) return selectedId != current;
+    final telecaller = profile.crmLeadTelecallerId;
+    if (telecaller != null && telecaller > 0) return selectedId != telecaller;
+    return false;
+  }
+
   // Mobile navigation tab (0: Check-In Terminal, 1: Live Ledger)
   int _mobileTab = 0;
 
@@ -339,6 +357,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _membersCountCtrl.dispose();
     _memberNamesCtrl.dispose();
     _siteVisitNumberCtrl.dispose();
+    _managerChangeReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -527,7 +546,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     setState(() => _returningProfile = profile);
     if (profile.isCpSelf && clean.length == 10) {
       _autofillFromProfile(profile);
-    } else if (_isCpCustomerType || profile.crmLeadId != null) {
+    } else if (profile.crmLeadId != null) {
+      _autofillFromProfile(profile);
+      if (_isCpCustomerType) _maybeMatchCpCustomer();
+    } else if (_isCpCustomerType) {
       _maybeMatchCpCustomer();
     }
   }
@@ -752,12 +774,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     if (p.email != null) _emailCtrl.text = p.email!;
     if (p.govIdNumber != null) _idNumberCtrl.text = p.govIdNumber!;
     _siteVisitNumberCtrl.text = '${p.nextSiteVisitNumber}';
+    _managerChangeReasonCtrl.clear();
     setState(() {
       final type = p.isVisitorCp
           ? 'VISITOR_CP'
           : (p.isChannelPartner ? 'CHANNEL_PARTNER' : p.visitorType);
       _selectedVisitorType = type;
       if (p.govIdType != null) _selectedIdType = p.govIdType!;
+      if ((p.crmLeadStatus ?? '').toUpperCase() == 'SCHEDULED_VISIT' || p.lastSiteVisitNumber > 0 || p.crmLeadId != null) {
+        _isSiteVisit = true;
+      }
       if (p.isCpSelf) {
         _isNewCp = p.isNewCp || p.isVisitorCp;
         if (p.hubPartnerId != null) {
@@ -771,7 +797,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           _selectedHost = hostEmp;
         }
       } else {
-        final toMeetEmp = _findEmployeeById(p.assignedToEmployeeId ?? p.lastHostId);
+        final toMeetEmp = _findEmployeeById(p.deskDefaultManagerId ?? p.assignedToEmployeeId ?? p.lastHostId);
         if (toMeetEmp != null) {
           _selectedHost = toMeetEmp;
           _assignedToEmployee = toMeetEmp;
@@ -812,11 +838,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     EmployeeNameOption? toMeetEmp = _assignedToEmployee ?? _selectedHost;
     EmployeeNameOption? availableEmp = _currentlyHandledByEmployee ?? toMeetEmp;
     if (toMeetEmp == null || toMeetEmp.employeeId == null) {
-      _showToast('Please select a Host Employee (To meet)', isError: true);
+      _showToast(
+        _asksSalesManager ? 'Please assign a Sales Manager' : 'Please select a Host Employee (To meet)',
+        isError: true,
+      );
       return;
     }
     if (availableEmp == null || availableEmp.employeeId == null) {
       availableEmp = toMeetEmp;
+    }
+    if (_asksSalesManager && _managerChangeNeedsReason(toMeetEmp.employeeId) && _managerChangeReasonCtrl.text.trim().isEmpty) {
+      _showToast('Reason is required when changing the sales manager', isError: true);
+      return;
     }
 
     if (_isStrictExistingCp &&
@@ -856,9 +889,11 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           'siteVisitNumber': int.tryParse(_siteVisitNumberCtrl.text.trim()) ??
               (_returningProfile?.nextSiteVisitNumber ?? 1),
         'hostEmployeeId': toMeetEmp.employeeId,
-        if (_activeWorkflow.requiresAssignedStaff || _isCpCustomerType) ...{
+        if (_asksSalesManager) ...{
           'assignedToEmployeeId': toMeetEmp.employeeId,
           'assignedToName': toMeetEmp.fullName,
+          if (_managerChangeReasonCtrl.text.trim().isNotEmpty)
+            'managerChangeReason': _managerChangeReasonCtrl.text.trim(),
         },
         'currentlyHandledById': availableEmp.employeeId,
         'currentlyHandledByName': availableEmp.fullName,
@@ -914,6 +949,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _membersCountCtrl.text = '1';
     _memberNamesCtrl.clear();
     _siteVisitNumberCtrl.text = '1';
+    _managerChangeReasonCtrl.clear();
     setState(() {
       _isSiteVisit = false;
       _returningProfile = null;
@@ -938,20 +974,38 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       return;
     }
 
+    final profile = visitor.phoneNumber.trim().isNotEmpty
+        ? await _visitorRepo.lookupPhone(visitor.phoneNumber)
+        : null;
+    if (!mounted) return;
+
     bool isSiteVisit = visitor.isSiteVisit ||
         visitor.visitorType.toUpperCase().contains('CP') ||
-        visitor.crmLeadId != null;
-    final initialSvNum = (visitor.siteVisitNumber != null && visitor.siteVisitNumber! > 0)
-        ? visitor.siteVisitNumber!
-        : 1;
+        visitor.crmLeadId != null ||
+        (profile?.crmLeadStatus ?? '').toUpperCase() == 'SCHEDULED_VISIT';
+    final initialSvNum = profile?.nextSiteVisitNumber ??
+        ((visitor.siteVisitNumber != null && visitor.siteVisitNumber! > 0) ? visitor.siteVisitNumber! : 1);
     final svNumCtrl = TextEditingController(text: initialSvNum.toString());
     final purposeCtrl = TextEditingController(
       text: visitor.purpose.trim().isNotEmpty ? visitor.purpose.trim() : 'Site Visit',
     );
     final remarksCtrl = TextEditingController(text: visitor.remarks ?? '');
-    int? selectedHostId = visitor.hostEmployeeId > 0 ? visitor.hostEmployeeId : null;
+    final reasonCtrl = TextEditingController();
+    int? selectedAssignedId = profile?.deskDefaultManagerId ??
+        visitor.assignedToEmployeeId ??
+        (visitor.hostEmployeeId > 0 ? visitor.hostEmployeeId : null);
+    int? selectedHandledId = visitor.currentlyHandledById ?? selectedAssignedId;
     bool saving = false;
     String? errorMsg;
+
+    bool expectedNeedsReason() {
+      if (selectedAssignedId == null) return false;
+      final current = profile?.crmLeadAssignedToId;
+      if (current != null && current > 0) return selectedAssignedId != current;
+      final telecaller = profile?.crmLeadTelecallerId;
+      if (telecaller != null && telecaller > 0) return selectedAssignedId != telecaller;
+      return false;
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1028,13 +1082,20 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       isDense: true,
                     ),
                   ),
+                  if ((profile?.crmLeadTelecallerName ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Telecaller: ${profile!.crmLeadTelecallerName}',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
                   if (_employees.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     NbDropdownButtonFormField<int>(
-                      initialValue: _employees.any((e) => e.employeeId == selectedHostId) ? selectedHostId : null,
+                      initialValue: _employees.any((e) => e.employeeId == selectedAssignedId) ? selectedAssignedId : null,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Host / To Meet *',
+                        labelText: 'Sales Manager (Allocated to) *',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1045,7 +1106,58 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                 child: Text(e.fullName, overflow: TextOverflow.ellipsis),
                               ))
                           .toList(),
-                      onChanged: saving ? null : (v) => setDlg(() => selectedHostId = v),
+                      onChanged: saving
+                          ? null
+                          : (v) => setDlg(() {
+                                selectedAssignedId = v;
+                                selectedHandledId ??= v;
+                              }),
+                    ),
+                    const SizedBox(height: 12),
+                    NbDropdownButtonFormField<int>(
+                      initialValue: _employees.any((e) => e.employeeId == selectedHandledId) ? selectedHandledId : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Manager for this visit (Handled by) *',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: _employees
+                          .where((e) => e.employeeId != null)
+                          .map((e) => DropdownMenuItem<int>(
+                                value: e.employeeId,
+                                child: Text(e.fullName, overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: saving ? null : (v) => setDlg(() => selectedHandledId = v),
+                    ),
+                    if (expectedNeedsReason()) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: reasonCtrl,
+                        enabled: !saving,
+                        decoration: const InputDecoration(
+                          labelText: 'Reason for manager change *',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                  ],
+                  if (profile != null && profile.canTransferCustomerToCp && _canCpTransfer) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () {
+                                Navigator.pop(dlgCtx, false);
+                                _openTransferLeadToCpDialog(profile, _VmsPalette.of(context));
+                              },
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                        label: const Text('Transfer customer to another CP'),
+                      ),
                     ),
                   ],
                   const SizedBox(height: 12),
@@ -1086,8 +1198,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         setDlg(() => errorMsg = 'Valid Site Visit Number is required.');
                         return;
                       }
-                      if (_employees.isNotEmpty && selectedHostId == null) {
-                        setDlg(() => errorMsg = 'Please select Host / To Meet.');
+                      if (_employees.isNotEmpty && selectedAssignedId == null) {
+                        setDlg(() => errorMsg = 'Please assign a Sales Manager.');
+                        return;
+                      }
+                      if (_employees.isNotEmpty && selectedHandledId == null) {
+                        setDlg(() => errorMsg = 'Please select the manager handling this visit.');
+                        return;
+                      }
+                      if (expectedNeedsReason() && reasonCtrl.text.trim().isEmpty) {
+                        setDlg(() => errorMsg = 'Reason is required when changing the sales manager.');
                         return;
                       }
                       setDlg(() {
@@ -1095,8 +1215,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         errorMsg = null;
                       });
                       try {
-                        final hostName = _employees
-                            .where((e) => e.employeeId == selectedHostId)
+                        final assignedName = _employees
+                            .where((e) => e.employeeId == selectedAssignedId)
+                            .map((e) => e.fullName)
+                            .firstOrNull;
+                        final handledName = _employees
+                            .where((e) => e.employeeId == selectedHandledId)
                             .map((e) => e.fullName)
                             .firstOrNull;
                         await _visitorRepo.checkInExpected(
@@ -1106,9 +1230,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           isSiteVisit: isSiteVisit,
                           siteVisitNumber: isSiteVisit ? svNum : null,
                           purpose: purpose,
-                          hostEmployeeId: selectedHostId,
-                          hostName: hostName,
+                          hostEmployeeId: selectedHandledId ?? selectedAssignedId,
+                          hostName: handledName ?? assignedName,
                           remarks: remarksCtrl.text.trim(),
+                          assignedToEmployeeId: selectedAssignedId,
+                          assignedToName: assignedName,
+                          currentlyHandledById: selectedHandledId,
+                          currentlyHandledByName: handledName,
+                          managerChangeReason: reasonCtrl.text.trim(),
                         );
                         if (dlgCtx.mounted) Navigator.pop(dlgCtx, true);
                       } catch (e) {
@@ -1130,6 +1259,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     svNumCtrl.dispose();
     purposeCtrl.dispose();
     remarksCtrl.dispose();
+    reasonCtrl.dispose();
 
     if (confirmed == true && mounted) {
       _showToast('${visitor.visitorName} checked in');
@@ -2156,6 +2286,17 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                 ],
                               ),
                             ),
+                            if ((_returningProfile!.crmLeadTelecallerName ?? '').isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                'Telecaller: ${_returningProfile!.crmLeadTelecallerName}',
+                                style: GoogleFonts.inter(fontSize: 11.5, color: p.textPrimary, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                            Text(
+                              'Next site visit: #${_returningProfile!.nextSiteVisitNumber}',
+                              style: GoogleFonts.inter(fontSize: 11.5, color: p.gold, fontWeight: FontWeight.w600),
+                            ),
                           ],
                         ],
                       ),
@@ -2575,75 +2716,31 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Widget _buildToMeetAndAvailableSelectors(_VmsPalette p) {
-    final bool assignsStaff = _activeWorkflow.requiresAssignedStaff || _isCpCustomerType;
+    final bool assignsStaff = _asksSalesManager;
     final toMeetEmp = assignsStaff ? (_assignedToEmployee ?? _selectedHost) : _selectedHost;
-    final bool isRevisitLocked = assignsStaff &&
-        _returningProfile != null &&
-        (_returningProfile!.totalVisits > 0 || _returningProfile!.crmLeadId != null) &&
-        toMeetEmp != null;
+    final telecallerName = _returningProfile?.crmLeadTelecallerName;
+    final changeNeedsReason = assignsStaff && _managerChangeNeedsReason(toMeetEmp?.employeeId);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Text(
-              assignsStaff ? 'ASSIGNED STAFF (PRIMARY SALES) *' : 'TO MEET *',
-              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
-            ),
-            if (isRevisitLocked) ...[
-              const SizedBox(width: 6),
-              Icon(Icons.lock_outline_rounded, size: 13, color: p.gold),
-              const SizedBox(width: 4),
-              Text(
-                'Locked on revisit',
-                style: GoogleFonts.inter(fontSize: 10.5, color: p.textMuted),
-              ),
-            ],
-          ],
+        if ((telecallerName ?? '').isNotEmpty) ...[
+          Text(
+            'TELECALLER: $telecallerName',
+            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+          ),
+          const SizedBox(height: 6),
+        ],
+        Text(
+          assignsStaff ? 'SALES MANAGER (ALLOCATED TO) *' : 'TO MEET *',
+          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
         ),
         const SizedBox(height: 6),
-        if (isRevisitLocked)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.gold.withValues(alpha: 0.6)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.badge_outlined, size: 18, color: p.gold),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        toMeetEmp.fullName,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        '${toMeetEmp.designationName ?? "Employee"} • #${toMeetEmp.employeeCode ?? toMeetEmp.employeeId} (Only CP Admin can transfer)',
-                        style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.lock_rounded, size: 16, color: p.textMuted),
-              ],
-            ),
-          )
-        else
-          NbSearchableDropdown<EmployeeNameOption>(
+        NbSearchableDropdown<EmployeeNameOption>(
             key: ValueKey('to-meet-${toMeetEmp?.employeeId ?? "none"}'),
             items: _employees,
             value: toMeetEmp,
-            hint: 'Tap to choose To Meet...',
+            hint: assignsStaff ? 'Defaults to telecaller — change if unavailable...' : 'Tap to choose To Meet...',
             prefixIcon: Icons.badge_outlined,
             dropdownColor: p.card,
             itemLabel: (e) => e.fullName,
@@ -2661,7 +2758,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             },
             decoration: _inputDecoration(
               p,
-              hint: 'Tap to choose To Meet...',
+              hint: assignsStaff ? 'Defaults to telecaller — change if unavailable...' : 'Tap to choose To Meet...',
               prefixIcon: Icons.badge_outlined,
             ).copyWith(
               enabledBorder: OutlineInputBorder(
@@ -2670,9 +2767,21 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               ),
             ),
           ),
+        if (changeNeedsReason) ...[
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _managerChangeReasonCtrl,
+            style: GoogleFonts.inter(color: p.textPrimary, fontSize: 13),
+            decoration: _inputDecoration(
+              p,
+              hint: 'Reason for changing sales manager *',
+              prefixIcon: Icons.edit_note_rounded,
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         Text(
-          'AVAILABLE SALES PERSON (HANDLED BY) *',
+          'MANAGER FOR THIS VISIT (HANDLED BY) *',
           style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
         ),
         const SizedBox(height: 6),
@@ -2680,7 +2789,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           key: ValueKey('available-sales-${_currentlyHandledByEmployee?.employeeId ?? "none"}'),
           items: _employees,
           value: _currentlyHandledByEmployee ?? toMeetEmp,
-          hint: 'Auto-filled from To Meet (change if unavailable)...',
+          hint: 'Asked every visit — change if allocated manager is unavailable...',
           prefixIcon: Icons.support_agent_rounded,
           dropdownColor: p.card,
           itemLabel: (e) => e.fullName,
@@ -2690,7 +2799,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           },
           decoration: _inputDecoration(
             p,
-            hint: 'Auto-filled from To Meet (change if unavailable)...',
+            hint: 'Asked every visit — change if allocated manager is unavailable...',
             prefixIcon: Icons.support_agent_rounded,
           ).copyWith(
             enabledBorder: OutlineInputBorder(
