@@ -11209,6 +11209,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     List<Map<String, dynamic>> visitorMatches = [];
     bool isSearchingVisitor = false;
     Timer? visitorSearchDebounce;
+    final visitorSearchCtrl = TextEditingController();
+    String lastVisitorQuery = '';
     List<HubPartner> hubCps = [];
     bool hubCpsLoaded = false;
 
@@ -11242,12 +11244,14 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
     void triggerVisitorLookup(
       String query,
-      StateSetter setDialogState,
-    ) {
+      StateSetter setDialogState, {
+      bool immediate = false,
+    }) {
       visitorSearchDebounce?.cancel();
       final q = query.trim();
+      lastVisitorQuery = q;
       if (q.length < 2) {
-        if (visitorMatches.isNotEmpty) {
+        if (visitorMatches.isNotEmpty || isSearchingVisitor) {
           setDialogState(() {
             visitorMatches = [];
             isSearchingVisitor = false;
@@ -11255,16 +11259,30 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         }
         return;
       }
-      visitorSearchDebounce = Timer(const Duration(milliseconds: 300), () async {
+
+      Future<void> runSearch() async {
         if (!context.mounted) return;
         setDialogState(() => isSearchingVisitor = true);
-        final rows = await context.read<CrmRepository>().searchVisitorDeskMatches(q);
-        if (!context.mounted) return;
-        setDialogState(() {
-          isSearchingVisitor = false;
-          visitorMatches = rows;
-        });
-      });
+        try {
+          final rows = await context.read<CrmRepository>().searchVisitorDeskMatches(q);
+          if (!context.mounted) return;
+          setDialogState(() {
+            isSearchingVisitor = false;
+            visitorMatches = rows;
+          });
+        } catch (_) {
+          if (!context.mounted) return;
+          setDialogState(() {
+            isSearchingVisitor = false;
+          });
+        }
+      }
+
+      if (immediate) {
+        runSearch();
+        return;
+      }
+      visitorSearchDebounce = Timer(const Duration(milliseconds: 250), runSearch);
     }
 
     void applyVisitorMatch(
@@ -11348,7 +11366,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       });
     }
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
@@ -11375,113 +11393,213 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (selectedVisitorSummary != null)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF16A34A).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFF16A34A).withValues(alpha: 0.4)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Prefilled from Visitor Desk: $selectedVisitorSummary',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  Container(
+                    key: const ValueKey('visitor_desk_lookup_panel'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (isVisitorDeskCampaign) ...[
+                          TextField(
+                            key: const ValueKey('visitor_desk_search_field'),
+                            controller: visitorSearchCtrl,
+                            textInputAction: TextInputAction.search,
+                            onChanged: (val) => triggerVisitorLookup(val, setDialogState),
+                            onSubmitted: (val) =>
+                                triggerVisitorLookup(val, setDialogState, immediate: true),
+                            decoration: InputDecoration(
+                              labelText: 'Search Visitor Desk',
+                              hintText: 'Search by visitor name, mobile, or company...',
+                              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                              suffixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (visitorSearchCtrl.text.isNotEmpty)
+                                    IconButton(
+                                      tooltip: 'Clear search',
+                                      icon: const Icon(Icons.clear_rounded, size: 18),
+                                      onPressed: () {
+                                        visitorSearchCtrl.clear();
+                                        visitorSearchDebounce?.cancel();
+                                        setDialogState(() {
+                                          lastVisitorQuery = '';
+                                          visitorMatches = [];
+                                          isSearchingVisitor = false;
+                                        });
+                                      },
+                                    ),
+                                  IconButton(
+                                    tooltip: 'Search Visitor Desk',
+                                    icon: const Icon(Icons.manage_search_rounded, size: 20),
+                                    onPressed: () => triggerVisitorLookup(
+                                      visitorSearchCtrl.text,
+                                      setDialogState,
+                                      immediate: true,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close, size: 16),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                            onPressed: () => setDialogState(() {
-                              selectedVisitorLogId = null;
-                              selectedVisitorSummary = null;
-                            }),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (isSearchingVisitor)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
-                  if (visitorMatches.isNotEmpty)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.35)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.badge_rounded, size: 15, color: Color(0xFF0284C7)),
-                              SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  'Matching Visitor Desk Entries (Tap to Prefill)',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0284C7)),
-                                ),
-                              ),
-                            ],
-                          ),
                           const SizedBox(height: 6),
-                          ...visitorMatches.take(4).map((v) {
-                            final vName = (v['clientName']?.toString().trim().isNotEmpty == true
-                                    ? v['clientName'].toString().trim()
-                                    : v['visitorName']?.toString().trim()) ??
-                                'Visitor';
-                            final vPhone = v['phoneNumber']?.toString() ?? '';
-                            final vPurpose = v['purpose']?.toString() ?? '';
-                            final vIsSv = v['isSiteVisit'] == true || v['is_site_visit'] == true;
-                            final vSvNum = (v['siteVisitNumber'] ?? v['site_visit_number'] as num?)?.toInt();
-                            final vCp = v['referredByCpName']?.toString() ?? '';
-                            return InkWell(
-                              onTap: () => applyVisitorMatch(v, setDialogState),
-                              borderRadius: BorderRadius.circular(6),
-                              child: Container(
-                                width: double.infinity,
-                                margin: const EdgeInsets.only(top: 4),
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.85),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.2)),
+                        ],
+                        SizedBox(
+                          height: 3,
+                          child: isSearchingVisitor
+                              ? const LinearProgressIndicator(minHeight: 3)
+                              : null,
+                        ),
+                        if (selectedVisitorSummary != null)
+                          Container(
+                            margin: const EdgeInsets.only(top: 6, bottom: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF16A34A).withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: const Color(0xFF16A34A).withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Prefilled from Visitor Desk: $selectedVisitorSummary',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                IconButton(
+                                  icon: const Icon(Icons.close, size: 16),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                                  onPressed: () => setDialogState(() {
+                                    selectedVisitorLogId = null;
+                                    selectedVisitorSummary = null;
+                                  }),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (visitorMatches.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(top: 6, bottom: 12),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0EA5E9).withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFF0EA5E9).withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
                                   children: [
-                                    Text(
-                                      '$vName · $vPhone',
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
-                                    ),
-                                    if (vIsSv || vPurpose.isNotEmpty || vCp.isNotEmpty)
-                                      Text(
-                                        [
-                                          if (vIsSv) 'Site Visit #${vSvNum ?? 1}',
-                                          if (vPurpose.isNotEmpty) vPurpose,
-                                          if (vCp.isNotEmpty) 'CP: $vCp',
-                                        ].join(' · '),
-                                        style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                                    const Icon(Icons.badge_rounded, size: 15, color: Color(0xFF0284C7)),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Matching Visitor Desk Entries (${visitorMatches.length}) · Tap to Prefill',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF0284C7),
+                                        ),
                                       ),
+                                    ),
                                   ],
                                 ),
-                              ),
-                            );
-                          }),
-                        ],
-                      ),
+                                const SizedBox(height: 6),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxHeight: 210),
+                                  child: SingleChildScrollView(
+                                    child: Column(
+                                      children: visitorMatches.map((v) {
+                                        final vName = (v['clientName']?.toString().trim().isNotEmpty == true
+                                                ? v['clientName'].toString().trim()
+                                                : v['visitorName']?.toString().trim()) ??
+                                            'Visitor';
+                                        final vPhone = v['phoneNumber']?.toString() ?? '';
+                                        final vPurpose = v['purpose']?.toString() ?? '';
+                                        final vCompany = v['companyName']?.toString().trim() ?? '';
+                                        final vBuilding = v['buildingName']?.toString().trim() ?? '';
+                                        final vIsSv = v['isSiteVisit'] == true || v['is_site_visit'] == true;
+                                        final vSvNum = (v['siteVisitNumber'] ?? v['site_visit_number'] as num?)?.toInt();
+                                        final vCp = v['referredByCpName']?.toString() ?? '';
+                                        return InkWell(
+                                          onTap: () => applyVisitorMatch(v, setDialogState),
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Container(
+                                            width: double.infinity,
+                                            margin: const EdgeInsets.only(top: 4),
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white.withValues(alpha: 0.9),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(
+                                                color: const Color(0xFF0EA5E9).withValues(alpha: 0.2),
+                                              ),
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  '$vName · $vPhone',
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Color(0xFF0F172A),
+                                                  ),
+                                                ),
+                                                if (vIsSv ||
+                                                    vPurpose.isNotEmpty ||
+                                                    vCp.isNotEmpty ||
+                                                    vCompany.isNotEmpty ||
+                                                    vBuilding.isNotEmpty)
+                                                  Text(
+                                                    [
+                                                      if (vIsSv) 'Site Visit #${vSvNum ?? 1}',
+                                                      if (vPurpose.isNotEmpty) vPurpose,
+                                                      if (vCompany.isNotEmpty) vCompany,
+                                                      if (vBuilding.isNotEmpty) vBuilding,
+                                                      if (vCp.isNotEmpty) 'CP: $vCp',
+                                                    ].join(' · '),
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      color: Color(0xFF475569),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (isVisitorDeskCampaign &&
+                            lastVisitorQuery.length >= 2 &&
+                            !isSearchingVisitor &&
+                            visitorMatches.isEmpty &&
+                            selectedVisitorSummary == null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4, bottom: 10),
+                            child: Text(
+                              'No Visitor Desk entries found for "$lastVisitorQuery". You can still enter details below.',
+                              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                            ),
+                          ),
+                      ],
                     ),
+                  ),
                   // Unified Lead Source Selection with With CP, Walk-in, WhatsApp Lead, Hoardings, Newspaper, Meta
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
@@ -11688,6 +11806,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     final loanOptions = col.options.isNotEmpty ? col.options : settingsLoanTypes;
 
                 return Padding(
+                  key: ValueKey('add_lead_col_${col.columnKey}'),
                   padding: const EdgeInsets.only(bottom: 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -11970,6 +12089,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         )
                       else
                         TextField(
+                          key: ValueKey('add_lead_field_${col.columnKey}'),
                           controller: controllers[col.columnKey],
                           keyboardType: col.dataType == 'NUMBER'
                               ? TextInputType.number
@@ -12371,7 +12491,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   );
         },
       ),
-    );
+    ).whenComplete(() {
+      visitorSearchDebounce?.cancel();
+      visitorSearchCtrl.dispose();
+    });
   }
 
   // ---------------------------------------------------------------------------

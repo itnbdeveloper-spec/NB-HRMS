@@ -127,8 +127,16 @@ class NtfyListener {
     try {
       final map = jsonDecode(raw);
       if (map is! Map) return;
-      final title = map['title']?.toString() ?? 'NB CRM';
-      final body = map['message']?.toString() ?? map['body']?.toString() ?? '';
+      // Ignore ntfy SSE control frames (open, keepalive, etc.).
+      final event = map['event']?.toString();
+      if (event != null && event != 'message') return;
+
+      final rawTitle = map['title']?.toString().trim() ?? '';
+      final rawBody = (map['message'] ?? map['body'])?.toString().trim() ?? '';
+      if (rawTitle.isEmpty && rawBody.isEmpty) return;
+
+      final title = rawTitle.isNotEmpty ? rawTitle : 'NB CRM';
+      final body = rawBody;
       String? path;
       final click = map['click']?.toString();
       if (click != null && click.isNotEmpty) {

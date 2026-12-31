@@ -848,7 +848,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           hint: 'Select staff member assigned to this CP...',
                           prefixIcon: Icons.assignment_ind_outlined,
                           itemLabel: (e) => e.fullName,
-                          itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
+                          itemSubtitle: (e) => '${e.designationName ?? "Employee"} • Employee ID: ${e.employeeCode ?? e.employeeId}',
                           onChanged: (v) => setDialogState(() => assignedEmployee = v),
                         ),
                         const SizedBox(height: 8),

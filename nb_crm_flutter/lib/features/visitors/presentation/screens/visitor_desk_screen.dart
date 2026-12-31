@@ -1030,7 +1030,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   ),
                   if (_employees.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<int>(
+                    NbDropdownButtonFormField<int>(
                       initialValue: _employees.any((e) => e.employeeId == selectedHostId) ? selectedHostId : null,
                       isExpanded: true,
                       decoration: const InputDecoration(
@@ -2190,7 +2190,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         final effectiveValue = activeTypes.any((w) => w.code == _selectedVisitorType)
                             ? _selectedVisitorType
                             : activeTypes.first.code;
-                        return DropdownButtonFormField<String>(
+                        return NbDropdownButtonFormField<String>(
                           initialValue: effectiveValue,
                           isExpanded: true,
                           dropdownColor: p.card,

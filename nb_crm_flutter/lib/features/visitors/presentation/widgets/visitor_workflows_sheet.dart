@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/widgets/nb_searchable_dropdown.dart';
 import '../../data/visitor_repository.dart';
 import '../../domain/visitor_models.dart';
 
@@ -220,7 +221,7 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   initialValue: mode,
                   decoration: const InputDecoration(labelText: 'Workflow Mode'),
                   items: _modes
@@ -417,7 +418,7 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
                         onChanged: (v) => _items[idx] = _items[idx].copyWith(label: v),
                       ),
                       const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         initialValue: wf.workflowMode,
                         decoration: const InputDecoration(
                           labelText: 'Workflow Mode',

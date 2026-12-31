@@ -429,13 +429,16 @@ hubBridgeRouter.get('/staff', async (_req: Request, res: Response) => {
       orderBy: { id: 'asc' },
       take: 400,
     });
-    const list = employees.map((e) => ({
-      id: e.id,
-      employeeCode: e.generalInfo?.employeeCode || e.user?.username || String(e.id),
-      fullName: e.generalInfo?.fullName || e.user?.username || `Employee #${e.id}`,
-      department: '',
-      designation: '',
-    }));
+    const list = employees.map((e) => {
+      const empCode = e.generalInfo?.employeeCode || e.user?.username || String(e.id);
+      return {
+        id: e.id,
+        employeeCode: empCode,
+        fullName: e.generalInfo?.fullName || e.user?.username || `Employee ID ${empCode}`,
+        department: '',
+        designation: '',
+      };
+    });
     res.json({ success: true, data: list });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message || 'Failed to load staff' });
@@ -909,9 +912,10 @@ hubBridgeRouter.post('/support/messages', async (req: Request, res: Response) =>
 
     if (senderType === 'PARTNER') {
       thread.unreadByAdmin = Number(thread.unreadByAdmin || 0) + 1;
-      const prevMsgs = thread.messages;
-      const prevBeforeThis = prevMsgs.length >= 2 ? prevMsgs[prevMsgs.length - 2] : null;
-      if (!prevBeforeThis || prevBeforeThis.senderType !== 'SYSTEM') {
+      const hasAutoReplied = thread.messages.some(
+        (m: any) => String(m?.senderType || '').toUpperCase() === 'SYSTEM',
+      );
+      if (!hasAutoReplied) {
         thread.messages.push({
           id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           senderType: 'SYSTEM',
