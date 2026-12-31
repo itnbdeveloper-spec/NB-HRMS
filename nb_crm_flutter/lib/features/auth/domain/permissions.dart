@@ -830,6 +830,21 @@ class Permissions {
         hasPermission(perms, 'CRM_VIEW_PHONE_NUMBERS', 'WRITE');
   }
 
+  /// RBAC Yes/No: see every Pre-Sales lead. Superadmin and company-admin grants always can.
+  static bool canViewAllLeads(
+    PermissionMap? perms, [
+    String? role,
+    bool companyAdminGranted = false,
+    String? username,
+    int? employeeId,
+  ]) {
+    if (companyAdminGranted || isSuperAdmin(role) || isItAdmin(role, username) || employeeId == 1) {
+      return true;
+    }
+    return hasPermission(perms, 'CRM_VIEW_ALL_LEADS', 'READ') ||
+        hasPermission(perms, 'CRM_VIEW_ALL_LEADS', 'WRITE');
+  }
+
   static bool canWriteCrmPostSales(PermissionMap? perms, [String? role, String? scope]) {
     if (scope == 'NB_FINSERVE') return false;
     if (isAdmin(role)) return true;

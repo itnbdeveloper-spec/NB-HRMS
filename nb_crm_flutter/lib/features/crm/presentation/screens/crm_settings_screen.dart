@@ -1267,7 +1267,8 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         title: 'Lead flows & visibility',
         subtitle: 'Who sees which desk',
         rules: const [
-          'Non-admins only see leads personally assigned to them, or campaigns they are listed under in Headers.',
+          'Allow seeing all leads is a Yes/No RBAC toggle. Yes sees every lead. No sees only leads allocated to that person, including campaign, Meta, manual entry, and the allocation engine.',
+          'NB Hub Partner Admins keep seeing all CP / partner leads, same as before.',
           'Excel / Meta / Google desk pools control which inbound sources a telecaller can work when browsing by flow.',
           'Channel Partner leads are limited to the designated CP viewer + admins when configured.',
           'Booking Confirmed leads are locked — status and edits are blocked.',

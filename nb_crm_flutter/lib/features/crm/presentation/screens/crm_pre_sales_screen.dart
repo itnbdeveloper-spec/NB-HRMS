@@ -106,6 +106,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   DateTime _lastInteractionTime = DateTime.now();
   bool _isOnBreak = false;
   bool _numberMaskingEnabled = false;
+  bool _isHubPartnerAdmin = false;
   /// Admin-only multi-select for bulk transfer.
   final Set<String> _bulkTransferSelectedIds = {};
 
@@ -131,6 +132,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     CrmRepository.crmScopeNotifier.addListener(_onScopeChanged);
     _setupInactivityTracker();
     _loadNumberMaskingSetting();
+    _loadHubAdminStatus();
     // Notification or route filter deep-linking
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -158,6 +160,13 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     try {
       final settings = await context.read<CrmRepository>().getSettings();
       if (mounted) setState(() => _numberMaskingEnabled = settings.numberMaskingEnabled);
+    } catch (_) {}
+  }
+
+  Future<void> _loadHubAdminStatus() async {
+    try {
+      final isHubAdmin = await context.read<CrmRepository>().getHubAdminStatus();
+      if (mounted) setState(() => _isHubPartnerAdmin = isHubAdmin);
     } catch (_) {}
   }
 
@@ -283,6 +292,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     if (mounted) {
       setState(() {});
       _loadNumberMaskingSetting();
+      _loadHubAdminStatus();
       context.read<CrmLeadsBloc>().add(const CrmLeadsLoadRequested());
     }
   }
@@ -566,7 +576,6 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   ) {
     final projects = state.projects;
     final selectedProjectId = state.selectedProjectId;
-    final campaigns = state.campaigns;
     final selectedCampaignId = state.selectedCampaignId;
     final columns = state.columns.where((c) {
       if (!c.isVisibleInTable || !c.isActive) return false;
@@ -593,6 +602,13 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         isItAdminEmp1 ||
         const ['ADMIN', 'SUPERADMIN', 'SUPER_ADMIN', 'SYSTEMADMIN', 'SYSTEM_ADMIN', 'ITADMIN']
             .any((r) => userRole == r || roleCompact == r.replaceAll('_', ''));
+    final canSeeAllLeads = Permissions.canViewAllLeads(
+      authState.permissions,
+      authState.user?.role,
+      authState.user?.companyAdminGranted == true,
+      authState.user?.username,
+      userEmployeeId,
+    ) || isItAdminEmp1 || _isHubPartnerAdmin;
     final canWrite = Permissions.canWriteCrmPreSales(authState.permissions, authState.user?.role);
     final repo = context.read<CrmRepository>();
     final isFinserve = repo.scope == 'NB_FINSERVE';
@@ -606,8 +622,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     final isGoogleAssigned = userEmployeeId != null && googleAssignedIds.contains(userEmployeeId);
     final isAdsDesk = isMetaAssigned || isGoogleAssigned;
 
-    final isOnlyExcel = !isAdmin && isExcelAssigned && !isAdsDesk;
-    final isOnlyWebhook = !isAdmin && isAdsDesk && !isExcelAssigned;
+    final isOnlyExcel = !canSeeAllLeads && isExcelAssigned && !isAdsDesk;
+    final isOnlyWebhook = !canSeeAllLeads && isAdsDesk && !isExcelAssigned;
     final effectiveFlow = isOnlyExcel ? 'EXCEL' : (isOnlyWebhook ? 'WEBHOOK' : state.leadFlowFilter);
 
     final filteredLeads = leads.where((l) {
@@ -617,10 +633,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       if (selectedCampaignId != null && l.campaignId != selectedCampaignId) {
         return false;
       }
-      // Waiting list is admin-only
-      if (!isAdmin && l.isWaitingList) return false;
+      // Waiting list is only for people allowed to see every lead.
+      if (!canSeeAllLeads && l.isWaitingList) return false;
       if (state.statusFilter == 'WL') {
-        if (!isAdmin) return false;
+        if (!canSeeAllLeads) return false;
         return l.isWaitingList;
       }
       if (state.fromDate != null) {
@@ -631,26 +647,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         final end = DateTime(state.toDate!.year, state.toDate!.month, state.toDate!.day, 23, 59, 59, 999);
         if (l.createdAt.isAfter(end)) return false;
       }
-      // Leads allocated to this employee must always be visible (notifications deep-link here).
-      if (!isAdmin && userEmployeeId != null) {
-        final personallyMine = l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId;
-        if (personallyMine) return true;
-        final campaignMine = l.campaignId != null &&
-            state.campaigns.any(
-              (c) => c.id == l.campaignId && c.assignedTelecallerIds.contains(userEmployeeId),
-            );
-        if (campaignMine) {
-          if (effectiveFlow == 'ALL') return true;
-          if (effectiveFlow == 'EXCEL') {
-            return !l.isManual && (l.leadSource == 'EXCEL' || l.customFields['isExcelImport'] == true);
-          }
-          if (effectiveFlow == 'MANUAL') return l.isManual;
-          if (effectiveFlow == 'WEBHOOK') {
-            return !l.isManual &&
-                (l.leadSource == 'WEBHOOK' || l.leadSource == 'META' || l.leadSource == 'GOOGLE');
-          }
+      if (!canSeeAllLeads) {
+        final personallyMine = userEmployeeId != null &&
+            (l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId);
+        final enteredByMe = currentUser?.id != null && l.createdById == currentUser!.id;
+        if (!personallyMine && !enteredByMe) return false;
         return true;
-        }
       }
       if (effectiveFlow == 'EXCEL') {
         return !l.isManual && (l.leadSource == 'EXCEL' || l.customFields['isExcelImport'] == true);
@@ -658,7 +660,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         return l.isManual;
       } else if (effectiveFlow == 'WEBHOOK') {
         // Desk-scoped: Meta pool sees META+WEBHOOK; Google pool sees GOOGLE; both see both.
-        if (!isAdmin && isAdsDesk) {
+        if (!canSeeAllLeads && isAdsDesk) {
           final allowMeta = isMetaAssigned && (l.leadSource == 'META' || l.leadSource == 'WEBHOOK');
           final allowGoogle = isGoogleAssigned && l.leadSource == 'GOOGLE';
           return !l.isManual && (allowMeta || allowGoogle);
@@ -14795,6 +14797,13 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
             isItAdminEmp1 ||
             const ['ADMIN', 'SUPERADMIN', 'SUPER_ADMIN', 'SYSTEMADMIN', 'SYSTEM_ADMIN', 'ITADMIN']
                 .any((r) => userRole == r || roleCompact == r.replaceAll('_', ''));
+        final canSeeAllLeads = Permissions.canViewAllLeads(
+          authState.permissions,
+          authState.user?.role,
+          authState.user?.companyAdminGranted == true,
+          authState.user?.username,
+          userEmployeeId,
+        ) || isItAdminEmp1 || widget.parentState._isHubPartnerAdmin;
         final canWrite = Permissions.canWriteCrmPreSales(authState.permissions, authState.user?.role);
         final repo = context.read<CrmRepository>();
         final isFinserve = repo.scope == 'NB_FINSERVE';
@@ -14808,8 +14817,8 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
         final isGoogleAssigned = userEmployeeId != null && googleAssignedIds.contains(userEmployeeId);
         final isAdsDesk = isMetaAssigned || isGoogleAssigned;
 
-        final isOnlyExcel = !isAdmin && isExcelAssigned && !isAdsDesk;
-        final isOnlyWebhook = !isAdmin && isAdsDesk && !isExcelAssigned;
+        final isOnlyExcel = !canSeeAllLeads && isExcelAssigned && !isAdsDesk;
+        final isOnlyWebhook = !canSeeAllLeads && isAdsDesk && !isExcelAssigned;
         final effectiveFlow = isOnlyExcel ? 'EXCEL' : (isOnlyWebhook ? 'WEBHOOK' : state.leadFlowFilter);
 
         final filteredLeads = leads.where((l) {
@@ -14818,9 +14827,9 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
           if (selectedCampaignId != null && l.campaignId != selectedCampaignId) {
             return false;
           }
-          if (!isAdmin && l.isWaitingList) return false;
+          if (!canSeeAllLeads && l.isWaitingList) return false;
           if (state.statusFilter == 'WL') {
-            if (!isAdmin) return false;
+            if (!canSeeAllLeads) return false;
             return l.isWaitingList;
           }
           if (state.fromDate != null) {
@@ -14831,32 +14840,19 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
             final end = DateTime(state.toDate!.year, state.toDate!.month, state.toDate!.day, 23, 59, 59, 999);
             if (l.createdAt.isAfter(end)) return false;
           }
-          if (!isAdmin && userEmployeeId != null) {
-            final personallyMine = l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId;
-            if (personallyMine) return true;
-            final campaignMine = l.campaignId != null &&
-                state.campaigns.any(
-                  (c) => c.id == l.campaignId && c.assignedTelecallerIds.contains(userEmployeeId),
-                );
-            if (campaignMine) {
-              if (effectiveFlow == 'ALL') return true;
-              if (effectiveFlow == 'EXCEL') {
-                return !l.isManual && (l.leadSource == 'EXCEL' || l.customFields['isExcelImport'] == true);
-              }
-              if (effectiveFlow == 'MANUAL') return l.isManual;
-              if (effectiveFlow == 'WEBHOOK') {
-                return !l.isManual &&
-                    (l.leadSource == 'WEBHOOK' || l.leadSource == 'META' || l.leadSource == 'GOOGLE');
-              }
-              return true;
-            }
+          if (!canSeeAllLeads) {
+            final personallyMine = userEmployeeId != null &&
+                (l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId);
+            final enteredByMe = currentUser?.id != null && l.createdById == currentUser!.id;
+            if (!personallyMine && !enteredByMe) return false;
+            return true;
           }
           if (effectiveFlow == 'EXCEL') {
             return !l.isManual && (l.leadSource == 'EXCEL' || l.customFields['isExcelImport'] == true);
           } else if (effectiveFlow == 'MANUAL') {
             return l.isManual;
           } else if (effectiveFlow == 'WEBHOOK') {
-            if (!isAdmin && isAdsDesk) {
+            if (!canSeeAllLeads && isAdsDesk) {
               final allowMeta = isMetaAssigned && (l.leadSource == 'META' || l.leadSource == 'WEBHOOK');
               final allowGoogle = isGoogleAssigned && l.leadSource == 'GOOGLE';
               return !l.isManual && (allowMeta || allowGoogle);

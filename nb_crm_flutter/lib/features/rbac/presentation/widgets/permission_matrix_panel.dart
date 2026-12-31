@@ -1009,16 +1009,26 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
               ],
             ),
           ),
-          ...PermissionActionColumn.columns.map((col) {
-            return SizedBox(
-              width: 56,
-              child: Center(child: _buildActionControl(node.key, col)),
-            );
-          }),
-          SizedBox(
-            width: 68,
-            child: Center(child: trailing),
-          ),
+          if (node.key == 'CRM_VIEW_ALL_LEADS')
+            Expanded(
+              flex: 7,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _buildYesNoToggle(node.key, isDark),
+              ),
+            )
+          else ...[
+            ...PermissionActionColumn.columns.map((col) {
+              return SizedBox(
+                width: 56,
+                child: Center(child: _buildActionControl(node.key, col)),
+              );
+            }),
+            SizedBox(
+              width: 68,
+              child: Center(child: trailing),
+            ),
+          ],
         ],
       ),
     );
@@ -1163,6 +1173,82 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
                 _onRoleGrantAll(moduleKey, enable);
               },
       ),
+    );
+  }
+
+  Widget _buildYesNoToggle(String moduleKey, bool isDark) {
+    final busy = _busy.contains('$moduleKey-canRead') ||
+        _busy.contains('$moduleKey-readEffect');
+    if (busy) {
+      return const SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2, color: _gold),
+      );
+    }
+
+    final yes = widget.mode == PermissionMatrixMode.role
+        ? (widget.readOnly && widget.readOnlyMessage != null
+            ? true
+            : _rolePerm(moduleKey).canRead)
+        : () {
+            final effect = _effect(moduleKey, 'readEffect');
+            if (effect == PermissionOverrideEffect.allow) return true;
+            if (effect == PermissionOverrideEffect.deny) return false;
+            return _roleBaselineHas(moduleKey, 'READ');
+          }();
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          yes ? 'Yes' : 'No',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: yes
+                ? const Color(0xFF059669)
+                : (isDark ? Colors.white54 : const Color(0xFF64748B)),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Switch(
+          value: yes,
+          activeThumbColor: _gold,
+          onChanged: widget.readOnly
+              ? (_) {
+                  if (widget.readOnlyMessage != null) {
+                    _toast(widget.readOnlyMessage!);
+                  }
+                }
+              : (next) async {
+                  if (widget.mode == PermissionMatrixMode.role) {
+                    await _onRoleToggle(moduleKey, 'canRead', next);
+                    if (!next) {
+                      await widget.onRolePatch?.call(moduleKey, {
+                        'canRead': false,
+                        'canWrite': false,
+                        'canApprove': false,
+                        'canDelete': false,
+                        'canExport': false,
+                        'canAssign': false,
+                        'canConfig': false,
+                      });
+                    } else {
+                      await widget.onRolePatch?.call(moduleKey, {
+                        'canRead': true,
+                        'canWrite': true,
+                      });
+                    }
+                  } else {
+                    await widget.onEmployeePatch?.call(moduleKey, {
+                      'readEffect': next ? 'ALLOW' : 'DENY',
+                      'writeEffect': next ? 'ALLOW' : 'DENY',
+                    });
+                  }
+                },
+        ),
+      ],
     );
   }
 

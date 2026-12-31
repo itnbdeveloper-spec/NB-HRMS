@@ -223,6 +223,24 @@ export const crmController = {
   },
 
   // Leads
+  async getHubAdminStatus(req: Request, res: Response) {
+    try {
+      const authUser = (req as any).user;
+      const { hubAdminsService } = await import('../hub/hub-admins.service');
+      const profiles = await hubAdminsService.getHubAdminProfilesForUser(authUser);
+      const role = String(authUser?.roleName || authUser?.role || '').toUpperCase().replace(/[\s_-]+/g, '');
+      const isSystemAdmin =
+        authUser?.companyAdminGranted === true ||
+        ['SUPERADMIN', 'ADMIN', 'SYSTEMADMIN', 'SYSTEMADMINISTRATOR', 'ITADMIN', 'COMPANYADMIN'].includes(role);
+      res.json(ok({
+        isHubPartnerAdmin: !isSystemAdmin && profiles.length > 0,
+        profiles: isSystemAdmin ? [] : profiles,
+      }));
+    } catch (err: any) {
+      res.status(500).json(fail(err.message || 'Failed to resolve Hub admin status'));
+    }
+  },
+
   async getLeads(req: Request, res: Response) {
     try {
       const authUser = (req as any).user;
@@ -282,7 +300,20 @@ export const crmController = {
   async getLeadById(req: Request, res: Response) {
     try {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const lead = await crmService.getLeadById(String(id));
+      const authUser = (req as any).user;
+      const roleName =
+        authUser?.roleName ||
+        authUser?.role?.name ||
+        (typeof authUser?.role === 'string' ? authUser.role : undefined);
+      const lead = await crmService.getLeadById(String(id), {
+        role: roleName,
+        companyAdminGranted: authUser?.companyAdminGranted === true,
+        permissions: authUser?.permissions,
+        employeeId: authUser?.employeeId != null ? Number(authUser.employeeId) : null,
+        userId: authUser?.id,
+        email: authUser?.email,
+        employeeCode: authUser?.employeeCode,
+      });
       res.json(ok(lead));
     } catch (err: any) {
       res.status(err.message?.includes('not found') ? 404 : 500).json(fail(err.message || 'Failed to fetch lead'));
@@ -2093,7 +2124,20 @@ export const crmController = {
   async downloadBookingFormPdf(req: Request, res: Response) {
     try {
       const leadId = String(req.params.id);
-      const lead = await crmService.getLeadById(leadId);
+      const authUser = (req as any).user;
+      const roleName =
+        authUser?.roleName ||
+        authUser?.role?.name ||
+        (typeof authUser?.role === 'string' ? authUser.role : undefined);
+      const lead = await crmService.getLeadById(leadId, {
+        role: roleName,
+        companyAdminGranted: authUser?.companyAdminGranted === true,
+        permissions: authUser?.permissions,
+        employeeId: authUser?.employeeId != null ? Number(authUser.employeeId) : null,
+        userId: authUser?.id,
+        email: authUser?.email,
+        employeeCode: authUser?.employeeCode,
+      });
       if (String(lead.status || '').toUpperCase() !== 'BOOKING_CONFIRMED') {
         res.status(400).json(fail('Booking form is available only after booking is confirmed'));
         return;

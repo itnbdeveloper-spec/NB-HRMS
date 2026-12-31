@@ -295,6 +295,7 @@ const crmAdminGuard = (req: any, res: any, next: any) => {
 // Leads & Excel
 crmRouter.get('/admin/lead-mine', generalCrmGuard, crmAdminGuard, crmController.getLeadMine);
 crmRouter.get('/leads/export-excel', generalCrmGuard, crmAdminGuard, crmController.exportLeadsExcel);
+crmRouter.get('/hub-admin-status', generalCrmGuard, crmController.getHubAdminStatus);
 crmRouter.get('/leads', generalCrmGuard, crmController.getLeads);
 crmRouter.get('/leads/check-phone', generalCrmGuard, crmController.checkPhone);
 crmRouter.get('/visitor-desk-matches', generalCrmGuard, crmController.searchVisitorDeskMatches);

@@ -1809,6 +1809,17 @@ class CrmRepository {
     return out.toList();
   }
 
+  /// Whether the signed-in user is an NB Hub Partner Admin (CP/CA/DSA/Member).
+  Future<bool> getHubAdminStatus() async {
+    return _dio.getEnvelope<bool>(
+      'crm/hub-admin-status',
+      parse: (raw) {
+        final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+        return m['isHubPartnerAdmin'] == true;
+      },
+    );
+  }
+
   /// Employees granted NB Hub admin access (keyed by employee_code).
   Future<({List<String> employeeCodes, List<Map<String, dynamic>> admins})> getHubAdmins() async {
     return _dio.getEnvelope(

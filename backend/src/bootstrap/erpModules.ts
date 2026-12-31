@@ -164,6 +164,14 @@ export const SYSTEM_SUBMODULES: SystemSubmoduleDef[] = [
     sortOrder: 10,
   },
   {
+    key: 'CRM_VIEW_ALL_LEADS',
+    name: 'Allow seeing all leads',
+    description:
+      'Yes: see every Pre-Sales lead. No: see only leads allocated to this person (campaign, Meta, manual entry, allocation engine).',
+    category: 'CRM',
+    sortOrder: 12,
+  },
+  {
     key: 'CRM_PARTNERS',
     name: 'NB Hub Partners',
     description: 'Channel partners (CP) and associate partners (AP) — onboarding, profiles, and Hub partner management',
@@ -668,6 +676,22 @@ export async function ensureErpModulePermissions(options?: {
   // Tenant ADMIN capabilities come from OrganizationAdminPermission (per company).
   for (const role of [superAdminRole, ...elevated]) {
     for (const moduleKey of allKeys) {
+      if (moduleKey === 'CRM_VIEW_ALL_LEADS' && role.id !== superAdminRole.id) {
+        await prisma.rolePermission.upsert({
+          where: { roleId_moduleKey: { roleId: role.id, moduleKey } },
+          update: {},
+          create: {
+            roleId: role.id,
+            moduleKey,
+            canRead: false,
+            canWrite: false,
+            canApprove: false,
+            canDelete: false,
+            canExport: false,
+          },
+        });
+        continue;
+      }
       await prisma.rolePermission.upsert({
         where: { roleId_moduleKey: { roleId: role.id, moduleKey } },
         update: FULL,
@@ -675,6 +699,21 @@ export async function ensureErpModulePermissions(options?: {
       });
     }
   }
+
+  // Default Yes for company Admin. Superadmin can switch this off in RBAC later.
+  await prisma.rolePermission.upsert({
+    where: { roleId_moduleKey: { roleId: adminRole.id, moduleKey: 'CRM_VIEW_ALL_LEADS' } },
+    update: {},
+    create: {
+      roleId: adminRole.id,
+      moduleKey: 'CRM_VIEW_ALL_LEADS',
+      canRead: true,
+      canWrite: true,
+      canApprove: false,
+      canDelete: false,
+      canExport: false,
+    },
+  });
 
   // Backfill per-company admin matrices for orgs that have none yet
   try {
@@ -702,6 +741,7 @@ export async function ensureErpModulePermissions(options?: {
             'CRM_SALES',
             'CRM_VISITOR_DESK',
             'CRM_PARTNERS',
+            'CRM_VIEW_ALL_LEADS',
             'FIN_CRM_PRE_SALES',
             'FIN_CRM_DASHBOARD',
             'FIN_CRM_HEADERS',
@@ -872,6 +912,22 @@ export async function ensureErpModulePermissions(options?: {
   // Default permissions for EMPLOYEE role
   if (emp) {
     for (const moduleKey of allKeys) {
+      if (moduleKey === 'CRM_VIEW_ALL_LEADS') {
+        await prisma.rolePermission.upsert({
+          where: { roleId_moduleKey: { roleId: emp.id, moduleKey } },
+          update: {},
+          create: {
+            roleId: emp.id,
+            moduleKey,
+            canRead: false,
+            canWrite: false,
+            canApprove: false,
+            canDelete: false,
+            canExport: false,
+          },
+        });
+        continue;
+      }
       const isInteractive = [
         'CHAT',
         'MEETINGS',

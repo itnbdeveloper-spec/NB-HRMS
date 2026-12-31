@@ -38,7 +38,7 @@ import { hubApiService } from '../hub/hub.service';
 import { telephonyService } from './telephony.service';
 import { notifyNewOrAllocatedLead, notifyLeadsBatch } from './crmLeadNotify';
 import { sendFinserveClientOtpEmail } from '../../utils/mailer';
-import { effectiveCompanyAdminRoleName, isAdminRole } from '../auth/permissions-map';
+import { effectiveCompanyAdminRoleName, isAdminRole, isItAdminRole, isSuperAdminRole } from '../auth/permissions-map';
 import { deriveDayInOut } from '../attendance/dayPunch.rules';
 import {
   normalizePhoneWithCountryCode,
@@ -199,6 +199,112 @@ import {
   DEFAULT_KPI_ANALYSIS_CATALOG,
   KpiAnalysisEntry,
 } from './kpiAnalysis.defaults';
+
+/** Full CRM lead visibility: real admin roles, IT Admin, or company-admin grant. */
+function isCrmLeadAdmin(role?: string | null, companyAdminGranted?: boolean): boolean {
+  if (companyAdminGranted === true) return true;
+  return isAdminRole(role) || isItAdminRole(role);
+}
+
+function hasViewAllLeadsPermission(permissions?: Record<string, string[]> | null): boolean {
+  const actions = permissions?.CRM_VIEW_ALL_LEADS ?? [];
+  return actions.includes('READ') || actions.includes('WRITE');
+}
+
+/** Superadmin, ITADMIN, company-admin grant, or RBAC "Allow seeing all leads". */
+function canSeeAllCrmLeads(opts: {
+  role?: string | null;
+  companyAdminGranted?: boolean;
+  permissions?: Record<string, string[]> | null;
+  employeeId?: number | null;
+}): boolean {
+  if (isSuperAdminRole(opts.role)) return true;
+  if (isItAdminRole(opts.role)) return true;
+  if (opts.employeeId === 1) return true;
+  if (opts.companyAdminGranted === true) return true;
+  return hasViewAllLeadsPermission(opts.permissions);
+}
+
+function leadAllocatedToViewer(
+  lead: { telecallerId?: number | null; assignedToId?: number | null; createdById?: string | null },
+  employeeId: number | null,
+  userId?: string | null,
+): boolean {
+  if (userId && lead.createdById === userId) return true;
+  if (employeeId != null && employeeId > 0) {
+    if (lead.telecallerId === employeeId || lead.assignedToId === employeeId) return true;
+  }
+  return false;
+}
+
+function allocatedLeadVisibility(employeeId: number | null, userId?: string | null) {
+  const or: any[] = [];
+  if (employeeId != null && employeeId > 0) {
+    or.push({ telecallerId: employeeId }, { assignedToId: employeeId });
+  }
+  if (userId) or.push({ createdById: userId });
+  return or.length > 0 ? { OR: or } : null;
+}
+
+async function userIsHubPartnerAdmin(opts: {
+  userId?: string | null;
+  employeeId?: number | null;
+  email?: string | null;
+  employeeCode?: string | null;
+  role?: string | null;
+  companyAdminGranted?: boolean;
+}): Promise<boolean> {
+  try {
+    const { hubAdminsService } = await import('../hub/hub-admins.service');
+    const profiles = await hubAdminsService.getHubAdminProfilesForUser({
+      id: opts.userId,
+      employeeId: opts.employeeId,
+      email: opts.email,
+      employeeCode: opts.employeeCode,
+      role: opts.role,
+      companyAdminGranted: opts.companyAdminGranted === true,
+    });
+    // System/company admins already get every Hub profile; only treat granted Hub admins as partner admins here.
+    if (
+      opts.companyAdminGranted === true ||
+      isSuperAdminRole(opts.role) ||
+      isAdminRole(opts.role) ||
+      isItAdminRole(opts.role)
+    ) {
+      return false;
+    }
+    return profiles.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function isCpLeadRecord(lead: {
+  channelPartnerName?: string | null;
+  leadSource?: string | null;
+  hubPartnerId?: string | null;
+  customFields?: unknown;
+}): boolean {
+  if (lead.hubPartnerId) return true;
+  if (String(lead.channelPartnerName || '').trim()) return true;
+  const source = String(lead.leadSource || '').trim().toUpperCase();
+  if (source === 'CP' || source === 'CHANNEL_PARTNER' || source === 'CHANNEL PARTNER') return true;
+  const cf = lead.customFields && typeof lead.customFields === 'object' ? (lead.customFields as Record<string, unknown>) : {};
+  const values = [cf.lead_source_type, cf.leadSource, cf.Source, cf.source, cf.partnerRole].map((v) =>
+    String(v || '').trim().toUpperCase(),
+  );
+  return values.some((v) => v === 'CP' || v === 'CHANNEL PARTNER' || v === 'CHANNEL_PARTNER');
+}
+
+function andWhere(where: any, block: any) {
+  if (where.AND) where.AND.push(block);
+  else if (where.OR) {
+    where.AND = [{ OR: where.OR }, block];
+    delete where.OR;
+  } else {
+    where.AND = [block];
+  }
+}
 
 function mergeKpiAnalysisCatalog(raw: unknown): KpiAnalysisEntry[] {
   let stored: KpiAnalysisEntry[] = [];
@@ -1721,93 +1827,53 @@ export const crmService = {
         ? query.userRole
         : (query.userRole as any)?.name || '';
     const effectiveRole = effectiveCompanyAdminRoleName(rawRole, query.companyAdminGranted === true);
-    const roleUpper = String(effectiveRole || '').toUpperCase();
-    const roleCompact = roleUpper.replace(/[\s_-]+/g, '');
-    const isAdmin =
-      query.companyAdminGranted === true ||
-      isAdminRole(effectiveRole) ||
-      isAdminRole(rawRole) ||
-      ['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'SYSTEMADMIN', 'ITADMIN'].some(
-        (r) => roleUpper === r || roleCompact === r.replace(/_/g, '') || roleUpper.includes(r),
-      );
-
-    let isHubPartnerAdmin = false;
-    if (!isAdmin && (query.userEmployeeId || query.userId || query.userEmail)) {
-      try {
-        const { hubAdminsService } = await import('../hub/hub-admins.service');
-        const hubProfiles = await hubAdminsService.getHubAdminProfilesForUser({
-          id: query.userId,
-          employeeId: query.userEmployeeId,
+    const viewerEmployeeId = Number(query.userEmployeeId);
+    const rbacSeeAll =
+      canSeeAllCrmLeads({
+        role: rawRole,
+        companyAdminGranted: query.companyAdminGranted === true,
+        permissions: query.userPermissions,
+        employeeId: Number.isFinite(viewerEmployeeId) ? viewerEmployeeId : null,
+      }) ||
+      canSeeAllCrmLeads({
+        role: effectiveRole,
+        companyAdminGranted: query.companyAdminGranted === true,
+        permissions: query.userPermissions,
+        employeeId: Number.isFinite(viewerEmployeeId) ? viewerEmployeeId : null,
+      });
+    const isHubPartnerAdmin = rbacSeeAll
+      ? false
+      : await userIsHubPartnerAdmin({
+          userId: query.userId,
+          employeeId: Number.isFinite(viewerEmployeeId) ? viewerEmployeeId : null,
           email: query.userEmail,
           employeeCode: query.userEmployeeCode,
           role: rawRole,
           companyAdminGranted: query.companyAdminGranted === true,
         });
-        isHubPartnerAdmin = hubProfiles.length > 0;
-      } catch (_) {}
-    }
+    // Hub Partner Admins keep the previous rule: they can see all CP / partner leads
+    // (and the rest of the allocated pipeline), independent of the RBAC all-leads toggle.
+    const canSeeAll = rbacSeeAll || isHubPartnerAdmin;
+    const isAdmin = rbacSeeAll;
 
-    // Full Admin and Hub Partner Admins (CP/CA/DSA/Member Admin) can view ALL leads.
-    // Assigned telecallers / non-admins view their own leads (and campaign-assigned leads).
-    if (!isAdmin && !isHubPartnerAdmin && query.userEmployeeId) {
-      const pools = await this.getAssignedTelecallerPools(scope);
-      const isExcelAssigned = pools.excelIds.includes(query.userEmployeeId);
-      const isMetaAssigned = pools.webhookIds.includes(query.userEmployeeId);
-      const isGoogleAssigned = pools.googleIds.includes(query.userEmployeeId);
-
-      // Campaigns where this person is listed under "Assign leads to" (Headers)
-      const allCamps = await prisma.crmCampaign.findMany({
-        where: { scope, isActive: true, module: 'PRE_SALES' },
-        select: { id: true, assignedTelecallerIds: true },
-      });
-      const campaignIdsAssignedToUser = allCamps
-        .filter((c) => {
-          const ids = Array.isArray((c as any).assignedTelecallerIds)
-            ? (c as any).assignedTelecallerIds.map(Number)
-            : [];
-          return ids.includes(query.userEmployeeId!);
-        })
-        .map((c) => c.id);
-
-      // Personally allocated leads
-      const userAssignmentCond = [
-        { telecallerId: query.userEmployeeId },
-        { assignedToId: query.userEmployeeId },
-      ];
-
-      const sourceFilters: any[] = [];
-      if (isExcelAssigned) {
-        sourceFilters.push({ OR: [{ leadSource: 'EXCEL' }, { leadSource: 'MANUAL' }, { leadSource: null }] });
+    // RBAC "Allow seeing all leads" = Yes sees every lead.
+    // Hub Partner Admins keep seeing all partner/CP leads as before.
+    // Everyone else sees only leads allocated to them or entered by them.
+    if (!canSeeAll) {
+      const employeeIdNum = Number(query.userEmployeeId);
+      const empId = Number.isFinite(employeeIdNum) && employeeIdNum > 0 ? employeeIdNum : null;
+      const visibilityBlock = allocatedLeadVisibility(empId, query.userId);
+      if (!visibilityBlock) {
+        return { total: 0, page, limit, totalPages: 0, items: [] };
       }
-      if (isMetaAssigned) {
-        sourceFilters.push({ leadSource: { in: ['META', 'WEBHOOK'] } });
-      }
-      if (isGoogleAssigned) {
-        sourceFilters.push({ leadSource: 'GOOGLE' });
-      }
-
-      // Desk-scoped path (assigned to me AND matching desk source)
-      let deskBlock: any;
-      if (sourceFilters.length === 1) {
-        deskBlock = { AND: [{ OR: userAssignmentCond }, sourceFilters[0]] };
-      } else if (sourceFilters.length > 1) {
-        deskBlock = { AND: [{ OR: userAssignmentCond }, { OR: sourceFilters }] };
+      if (empId) {
+        await this.applyCpLeadVisibility(where, visibilityBlock, {
+          scope,
+          userEmployeeId: empId,
+        });
       } else {
-        deskBlock = { OR: userAssignmentCond };
+        andWhere(where, visibilityBlock);
       }
-
-      // Campaign assignees see all leads in their campaigns (project/campaign filters above)
-      const visibilityOr: any[] = [deskBlock, { OR: userAssignmentCond }];
-      if (campaignIdsAssignedToUser.length > 0) {
-        visibilityOr.push({ campaignId: { in: campaignIdsAssignedToUser } });
-      }
-      const visibilityBlock: any = { OR: visibilityOr };
-
-      // Channel Partner leads: only designated CP viewer (+ admins) may see them
-      await this.applyCpLeadVisibility(where, visibilityBlock, {
-        scope,
-        userEmployeeId: query.userEmployeeId,
-      });
     }
 
     if (query.leadFlow && query.leadFlow !== 'ALL') {
@@ -1867,7 +1933,11 @@ export const crmService = {
 
     if (!isAdmin) {
       const assignedOnly = {
-        OR: [{ telecallerId: { not: null } }, { assignedToId: { not: null } }],
+        OR: [
+          { telecallerId: { not: null } },
+          { assignedToId: { not: null } },
+          ...(query.userId ? [{ createdById: query.userId }] : []),
+        ],
       };
       if (where.AND) {
         where.AND.push(assignedOnly);
@@ -2053,43 +2123,47 @@ export const crmService = {
       exportRawRole,
       query.companyAdminGranted === true,
     );
-    const exportRoleUpper = String(exportEffectiveRole || '').toUpperCase();
-    const exportRoleCompact = exportRoleUpper.replace(/[\s_-]+/g, '');
-    const isAdmin =
-      query.companyAdminGranted === true ||
-      isAdminRole(exportEffectiveRole) ||
-      isAdminRole(exportRawRole) ||
-      ['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'SYSTEMADMIN', 'ITADMIN'].some(
-        (r) => exportRoleUpper === r || exportRoleCompact === r.replace(/_/g, '') || exportRoleUpper.includes(r),
-      );
-
-    let isExportHubPartnerAdmin = false;
-    if (!isAdmin && (query.userEmployeeId || query.userId || query.userEmail)) {
-      try {
-        const { hubAdminsService } = await import('../hub/hub-admins.service');
-        const hubProfiles = await hubAdminsService.getHubAdminProfilesForUser({
-          id: query.userId,
-          employeeId: query.userEmployeeId,
+    const exportEmployeeId = Number(query.userEmployeeId);
+    const rbacSeeAll =
+      canSeeAllCrmLeads({
+        role: exportRawRole,
+        companyAdminGranted: query.companyAdminGranted === true,
+        permissions: query.userPermissions,
+        employeeId: Number.isFinite(exportEmployeeId) ? exportEmployeeId : null,
+      }) ||
+      canSeeAllCrmLeads({
+        role: exportEffectiveRole,
+        companyAdminGranted: query.companyAdminGranted === true,
+        permissions: query.userPermissions,
+        employeeId: Number.isFinite(exportEmployeeId) ? exportEmployeeId : null,
+      });
+    const isHubPartnerAdmin = rbacSeeAll
+      ? false
+      : await userIsHubPartnerAdmin({
+          userId: query.userId,
+          employeeId: Number.isFinite(exportEmployeeId) ? exportEmployeeId : null,
           email: query.userEmail,
           employeeCode: query.userEmployeeCode,
           role: exportRawRole,
           companyAdminGranted: query.companyAdminGranted === true,
         });
-        isExportHubPartnerAdmin = hubProfiles.length > 0;
-      } catch (_) {}
-    }
+    const canSeeAll = rbacSeeAll || isHubPartnerAdmin;
+    const isAdmin = rbacSeeAll;
 
-    if (!isAdmin && !isExportHubPartnerAdmin && query.userEmployeeId) {
-      const visibilityBlock = {
-        OR: [
-          { telecallerId: query.userEmployeeId },
-          { assignedToId: query.userEmployeeId },
-        ],
-      };
-      await this.applyCpLeadVisibility(where, visibilityBlock, {
-        scope,
-        userEmployeeId: query.userEmployeeId,
-      });
+    if (!canSeeAll) {
+      const employeeIdNum = Number(query.userEmployeeId);
+      const empId = Number.isFinite(employeeIdNum) && employeeIdNum > 0 ? employeeIdNum : null;
+      const visibilityBlock = allocatedLeadVisibility(empId, query.userId);
+      if (!visibilityBlock) {
+        where.id = '__none__';
+      } else if (empId) {
+        await this.applyCpLeadVisibility(where, visibilityBlock, {
+          scope,
+          userEmployeeId: empId,
+        });
+      } else {
+        andWhere(where, visibilityBlock);
+      }
     }
 
     if (query.leadFlow && query.leadFlow !== 'ALL') {
@@ -10480,7 +10554,18 @@ export const crmService = {
     };
   },
 
-  async getLeadById(leadId: string) {
+  async getLeadById(
+    leadId: string,
+    viewer?: {
+      role?: string | null;
+      companyAdminGranted?: boolean;
+      permissions?: Record<string, string[]> | null;
+      employeeId?: number | null;
+      userId?: string | null;
+      email?: string | null;
+      employeeCode?: string | null;
+    },
+  ) {
     const lead = await prisma.crmLead.findUnique({
       where: { id: leadId },
       include: {
@@ -10514,6 +10599,35 @@ export const crmService = {
       },
     });
     if (!lead) throw new Error('Lead not found');
+    if (viewer) {
+      const rbacSeeAll = canSeeAllCrmLeads({
+        role: viewer.role,
+        companyAdminGranted: viewer.companyAdminGranted === true,
+        permissions: viewer.permissions,
+        employeeId: viewer.employeeId ?? null,
+      });
+      const isHubPartnerAdmin = rbacSeeAll
+        ? false
+        : await userIsHubPartnerAdmin({
+            userId: viewer.userId,
+            employeeId: viewer.employeeId ?? null,
+            email: viewer.email,
+            employeeCode: viewer.employeeCode,
+            role: viewer.role,
+            companyAdminGranted: viewer.companyAdminGranted === true,
+          });
+      if (!rbacSeeAll && !isHubPartnerAdmin && !leadAllocatedToViewer(lead, viewer.employeeId ?? null, viewer.userId)) {
+        let allowCpViewer = false;
+        if (isCpLeadRecord(lead) && viewer.employeeId) {
+          try {
+            const settings = await this.getSettings(lead.scope || 'NB_DEVELOPER');
+            const cpViewerId = parseInt(String(settings.cp_leads_viewer_employee_id || ''), 10);
+            allowCpViewer = Number.isFinite(cpViewerId) && cpViewerId === viewer.employeeId;
+          } catch (_) {}
+        }
+        if (!allowCpViewer) throw new Error('Lead not found');
+      }
+    }
     return lead;
   },
 };

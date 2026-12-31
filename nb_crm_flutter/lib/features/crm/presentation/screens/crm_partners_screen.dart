@@ -1805,13 +1805,27 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             return Column(
               children: [
                 _buildHeader(isCompact),
-                if (!_isCpUser) _buildHubAdminsBar(isCompact),
-                _buildStatKpiStrip(isCompact),
-                _buildFilterBar(isCompact),
                 Expanded(
-                  child: (_isCpUser || _viewMode == 'HIERARCHY')
-                      ? _buildHierarchyContent(isCompact)
-                      : _buildMainContent(isCompact),
+                  child: Column(
+                    children: [
+                      if (!_isCpUser)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: (constraints.maxHeight * 0.36).clamp(120.0, 280.0).toDouble(),
+                          ),
+                          child: SingleChildScrollView(
+                            child: _buildHubAdminsBar(isCompact),
+                          ),
+                        ),
+                      _buildStatKpiStrip(isCompact),
+                      _buildFilterBar(isCompact),
+                      Expanded(
+                        child: (_isCpUser || _viewMode == 'HIERARCHY')
+                            ? _buildHierarchyContent(isCompact)
+                            : _buildMainContent(isCompact),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             );
@@ -2001,7 +2015,12 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               children: [
                 Expanded(child: titleSection),
                 const SizedBox(width: 16),
-                actionButtons,
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: actionButtons,
+                  ),
+                ),
               ],
             ),
     );
@@ -2151,6 +2170,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         border: Border.all(color: isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
