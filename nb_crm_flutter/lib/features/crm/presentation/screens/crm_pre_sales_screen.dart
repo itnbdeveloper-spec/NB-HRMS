@@ -12616,6 +12616,75 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
           lead.customFields['project_type']?.toString() ??
           (settings?.loanTypes.isNotEmpty == true ? settings!.loanTypes.first : 'Home Loan');
     }
+
+    const standardSources = <String>[
+      'With CP',
+      'Walk-in',
+      'WhatsApp Lead',
+      'Hoardings',
+      'Newspaper',
+      'Meta',
+      'Reference',
+      'Google Ads',
+      'Other',
+    ];
+    final existingCpName = (lead.channelPartnerName ??
+            lead.customFields['CP_Firm_Name']?.toString() ??
+            lead.customFields['channelPartnerName']?.toString() ??
+            '')
+        .trim();
+    final existingRefName =
+        (lead.referenceName ?? lead.customFields['referenceName']?.toString() ?? '').trim();
+    final existingRefTypeRaw =
+        (lead.referenceType ?? lead.customFields['referenceType']?.toString() ?? 'Client').trim();
+    String selectedRefType =
+        ['Client', 'Employee', 'B2B', 'Other'].contains(existingRefTypeRaw)
+            ? existingRefTypeRaw
+            : 'Client';
+    final rawSource = (lead.customFields['Source'] ??
+            lead.customFields['source'] ??
+            lead.customFields['lead_source_type'] ??
+            lead.customFields['leadSource'] ??
+            lead.customFields['lead_source'] ??
+            '')
+        .toString()
+        .trim();
+
+    String resolveInitialSource() {
+      if (existingCpName.isNotEmpty) return 'With CP';
+      if (existingRefName.isNotEmpty) return 'Reference';
+      final lower = rawSource.toLowerCase();
+      if (lower == 'walk in' || lower == 'walk-in' || lower == 'walkin') return 'Walk-in';
+      if (lower == 'with cp' || lower == 'cp') return 'With CP';
+      if (lower == 'whatsapp' || lower == 'whatsapp lead') return 'WhatsApp Lead';
+      if (lower == 'hoarding' || lower == 'hoardings') return 'Hoardings';
+      if (lower == 'newspaper') return 'Newspaper';
+      if (lower == 'meta' || lower == 'facebook') return 'Meta';
+      if (lower == 'reference' || lower == 'referral') return 'Reference';
+      if (lower == 'google' || lower == 'google ads') return 'Google Ads';
+      if (lower == 'other') return 'Other';
+      if (rawSource.isNotEmpty) return rawSource;
+      if (!lead.isManual && lead.leadSource == 'META') return 'Meta';
+      if (!lead.isManual && lead.leadSource == 'GOOGLE') return 'Google Ads';
+      return 'Walk-in';
+    }
+
+    String selectedLeadSource = resolveInitialSource();
+    final sourceItems = <String>[
+      ...standardSources,
+      if (!standardSources.contains(selectedLeadSource)) selectedLeadSource,
+    ];
+    String? selectedHubPartnerId = lead.customFields['hubPartnerId']?.toString();
+    List<HubPartner> hubCps = [];
+    bool hubCpsLoaded = false;
+    final cpNameController = TextEditingController(text: existingCpName);
+    final cpPhoneRaw = (lead.customFields['channelPartnerPhone'] ?? '').toString().trim();
+    final parsedCpPhone = parseCountryPhone(cpPhoneRaw, null);
+    final cpCountryCodeController = TextEditingController(
+      text: '+${parsedCpPhone.countryCode.isNotEmpty ? parsedCpPhone.countryCode : "91"}',
+    );
+    final cpPhoneController = TextEditingController(text: parsedCpPhone.nationalNumber);
+    final refNameController = TextEditingController(text: existingRefName);
     final uploadedDocs = <String, Map<String, dynamic>>{};
     try {
       final rawDocs = lead.customFields['loan_documents'];
@@ -12631,12 +12700,21 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       }
     } catch (_) {}
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (dialogCtx) {
         final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
         return StatefulBuilder(
-          builder: (ctx, setEditState) => AlertDialog(
+          builder: (ctx, setEditState) {
+            if (!effectiveReadOnly && !hubCpsLoaded) {
+              hubCpsLoaded = true;
+              context.read<CrmRepository>().getHubPartners(role: 'CP').then((list) {
+                if (dialogCtx.mounted) {
+                  setEditState(() => hubCps = list);
+                }
+              }).catchError((_) {});
+            }
+            return AlertDialog(
             title: Row(
               children: [
                 if (effectiveReadOnly) ...[
@@ -12723,6 +12801,242 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                   fontWeight: FontWeight.w600,
                                   color: isDark ? Colors.white70 : const Color(0xFF1E293B),
                                 ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    // Editable Lead Source
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Source', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 6),
+                          if (effectiveReadOnly)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              decoration: BoxDecoration(
+                                border: Border.all(color: Colors.grey.shade300),
+                                borderRadius: BorderRadius.circular(8),
+                                color: Colors.grey.withValues(alpha: 0.08),
+                              ),
+                              child: Text(selectedLeadSource),
+                            )
+                          else
+                            NbDropdownButtonFormField<String>(
+                              initialValue: selectedLeadSource,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.source_rounded),
+                              ),
+                              items: sourceItems.map((src) {
+                                final label = switch (src) {
+                                  'With CP' => '🤝 With CP (Channel Partner)',
+                                  'Walk-in' => '🚶 Walk-in',
+                                  'WhatsApp Lead' => '💬 WhatsApp Lead',
+                                  'Hoardings' => '🪧 Hoardings',
+                                  'Newspaper' => '📰 Newspaper',
+                                  'Meta' => '⚡ Meta',
+                                  'Reference' => '👥 Reference / Referral',
+                                  'Google Ads' => '🔍 Google Ads',
+                                  'Other' => '📋 Other',
+                                  _ => src,
+                                };
+                                return DropdownMenuItem(
+                                  value: src,
+                                  child: Text(label, overflow: TextOverflow.ellipsis),
+                                );
+                              }).toList(),
+                              onChanged: (val) {
+                                if (val != null) setEditState(() => selectedLeadSource = val);
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+
+                    if (selectedLeadSource == 'With CP') ...[
+                      if (!effectiveReadOnly && hubCps.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: NbDropdownButtonFormField<String>(
+                            initialValue: hubCps.any((p) => p.id == selectedHubPartnerId)
+                                ? selectedHubPartnerId
+                                : null,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Select Registered CP Firm (Optional)',
+                              prefixIcon: Icon(Icons.business_rounded, size: 20),
+                              border: OutlineInputBorder(),
+                            ),
+                            items: hubCps.map((p) {
+                              final firm = p.companyOrFirmName?.trim() ?? '';
+                              final contact = p.contactPersonName?.trim() ?? '';
+                              final label = firm.isNotEmpty
+                                  ? firm
+                                  : (contact.isNotEmpty ? contact : p.email);
+                              return DropdownMenuItem(
+                                value: p.id,
+                                child: Text(label, overflow: TextOverflow.ellipsis),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val == null) return;
+                              final picked = hubCps.where((p) => p.id == val).firstOrNull;
+                              setEditState(() {
+                                selectedHubPartnerId = val;
+                                if (picked != null) {
+                                  final firm = picked.companyOrFirmName?.trim() ?? '';
+                                  final contact = picked.contactPersonName?.trim() ?? '';
+                                  cpNameController.text = firm.isNotEmpty ? firm : contact;
+                                  final pPhone = picked.phone?.trim() ?? '';
+                                  if (pPhone.isNotEmpty) {
+                                    final parsed = parseCountryPhone(pPhone, null);
+                                    cpCountryCodeController.text =
+                                        '+${parsed.countryCode.isNotEmpty ? parsed.countryCode : "91"}';
+                                    cpPhoneController.text = parsed.nationalNumber;
+                                  }
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('CP Firm Name *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: cpNameController,
+                              readOnly: effectiveReadOnly,
+                              decoration: InputDecoration(
+                                hintText: 'Enter CP firm name',
+                                prefixIcon: const Icon(Icons.badge_rounded, size: 20),
+                                border: const OutlineInputBorder(),
+                                filled: effectiveReadOnly,
+                                fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Channel Partner Number', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 6),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(
+                                  width: 88,
+                                  child: TextField(
+                                    controller: cpCountryCodeController,
+                                    readOnly: effectiveReadOnly,
+                                    keyboardType: TextInputType.phone,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
+                                      LengthLimitingTextInputFormatter(5),
+                                    ],
+                                    decoration: InputDecoration(
+                                      labelText: 'Code',
+                                      hintText: '+91',
+                                      border: const OutlineInputBorder(),
+                                      isDense: true,
+                                      filled: effectiveReadOnly,
+                                      fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: cpPhoneController,
+                                    readOnly: effectiveReadOnly,
+                                    keyboardType: TextInputType.phone,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(15),
+                                    ],
+                                    decoration: InputDecoration(
+                                      hintText: 'Mobile number',
+                                      border: const OutlineInputBorder(),
+                                      filled: effectiveReadOnly,
+                                      fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else if (selectedLeadSource == 'Reference') ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Reference Type *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 6),
+                            if (effectiveReadOnly)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: Colors.grey.shade300),
+                                  borderRadius: BorderRadius.circular(8),
+                                  color: Colors.grey.withValues(alpha: 0.08),
+                                ),
+                                child: Text(selectedRefType),
+                              )
+                            else
+                              NbDropdownButtonFormField<String>(
+                                initialValue: selectedRefType,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  border: OutlineInputBorder(),
+                                  prefixIcon: Icon(Icons.category_rounded),
+                                ),
+                                items: const [
+                                  DropdownMenuItem(value: 'Client', child: Text('Existing Client')),
+                                  DropdownMenuItem(value: 'Employee', child: Text('Employee Reference')),
+                                  DropdownMenuItem(value: 'B2B', child: Text('B2B Partner')),
+                                  DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                ],
+                                onChanged: (val) {
+                                  if (val != null) setEditState(() => selectedRefType = val);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Referrer Name *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: refNameController,
+                              readOnly: effectiveReadOnly,
+                              decoration: InputDecoration(
+                                hintText: 'Enter referrer name',
+                                prefixIcon: const Icon(Icons.person_pin_rounded, size: 20),
+                                border: const OutlineInputBorder(),
+                                filled: effectiveReadOnly,
+                                fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
                               ),
                             ),
                           ],
@@ -12978,12 +13292,69 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     return;
                   }
 
+                  final cpName = cpNameController.text.trim();
+                  final cpPhone = composeInternationalPhone(
+                    countryCode: cpCountryCodeController.text,
+                    nationalNumber: cpPhoneController.text,
+                  );
+                  final refName = refNameController.text.trim();
+
+                  if (selectedLeadSource == 'With CP' && cpName.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Please enter CP Firm Name.')),
+                    );
+                    return;
+                  }
+                  if (selectedLeadSource == 'Reference' && refName.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Please enter Referrer Name.')),
+                    );
+                    return;
+                  }
+
+                  customFields['Source'] = selectedLeadSource;
+                  customFields['source'] = selectedLeadSource;
+                  customFields['leadSource'] = selectedLeadSource;
+                  customFields['lead_source_type'] = selectedLeadSource;
+
+                  if (selectedLeadSource == 'With CP') {
+                    customFields['CP_Firm_Name'] = cpName;
+                    customFields['channelPartnerName'] = cpName;
+                    if (cpPhone.isNotEmpty) {
+                      customFields['channelPartnerPhone'] = cpPhone;
+                    } else {
+                      customFields.remove('channelPartnerPhone');
+                    }
+                    if (selectedHubPartnerId != null && selectedHubPartnerId!.isNotEmpty) {
+                      customFields['hubPartnerId'] = selectedHubPartnerId;
+                    }
+                    customFields.remove('referenceType');
+                    customFields.remove('referenceName');
+                  } else if (selectedLeadSource == 'Reference') {
+                    customFields['referenceType'] = selectedRefType;
+                    customFields['referenceName'] = refName;
+                    customFields.remove('CP_Firm_Name');
+                    customFields.remove('channelPartnerName');
+                    customFields.remove('channelPartnerPhone');
+                    customFields.remove('hubPartnerId');
+                  } else {
+                    customFields.remove('CP_Firm_Name');
+                    customFields.remove('channelPartnerName');
+                    customFields.remove('channelPartnerPhone');
+                    customFields.remove('hubPartnerId');
+                    customFields.remove('referenceType');
+                    customFields.remove('referenceName');
+                  }
+
                   Navigator.pop(dialogCtx);
 
                   context.read<CrmLeadsBloc>().add(
                         CrmLeadsLeadUpdated(lead.id, {
                           'name': name,
                           'phone': phone,
+                          'channelPartnerName': selectedLeadSource == 'With CP' ? cpName : null,
+                          'referenceType': selectedLeadSource == 'Reference' ? selectedRefType : null,
+                          'referenceName': selectedLeadSource == 'Reference' ? refName : null,
                           'customFields': customFields,
                         }),
                       );
@@ -12991,10 +13362,20 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                 child: const Text('Save Changes'),
               ),
           ],
-        ),
-      );
-    },
-  );
+        );
+          },
+        );
+      },
+    ).whenComplete(() {
+      phoneCountryCodeController.dispose();
+      cpNameController.dispose();
+      cpPhoneController.dispose();
+      cpCountryCodeController.dispose();
+      refNameController.dispose();
+      for (final c in controllers.values) {
+        c.dispose();
+      }
+    });
   }
 
   void _showMergeLeadModal(BuildContext context, CrmLead primaryLead) {

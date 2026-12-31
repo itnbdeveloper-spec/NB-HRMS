@@ -7,8 +7,10 @@ import 'package:intl/intl.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
 import '../../../../core/router/app_back_button.dart';
+import '../../../../core/widgets/mobile_input_formatter.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
+import '../../domain/hub_partner_model.dart';
 import '../widgets/crm_scope_selector.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
 
@@ -97,6 +99,8 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
   List<CrmLead> _leads = [];
   int _totalCount = 0;
   List<CrmCampaign> _campaigns = [];
+  List<CrmSalesUser> _salesUsers = [];
+  final Set<String> _selectedIds = {};
 
   bool _showCharts = true;
   final TextEditingController _searchController = TextEditingController();
@@ -105,7 +109,17 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
   void initState() {
     super.initState();
     _fetchCampaigns();
+    _fetchSalesUsers();
     _fetchData();
+  }
+
+  Future<void> _fetchSalesUsers() async {
+    try {
+      final list = await context.read<CrmRepository>().getHrmsEmployees();
+      if (mounted) {
+        setState(() => _salesUsers = list);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -148,6 +162,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
           _summary = res.summary;
           _leads = res.items;
           _totalCount = res.total;
+          _selectedIds.removeWhere((id) => !_leads.any((l) => l.id == id));
           _isLoading = false;
         });
       }
@@ -214,6 +229,852 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
         }
       }
     }
+  }
+
+  void _copyPhone(String phone) {
+    final p = phone.trim();
+    if (p.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: p));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Copied $p'), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  Future<void> _updateLeadStatus(CrmLead lead, CrmStatus nextStatus) async {
+    if (lead.status == nextStatus) return;
+    try {
+      await context.read<CrmRepository>().updateLeadStatus(lead.id, status: nextStatus.backendValue);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Status updated to ${nextStatus.displayName}'),
+          backgroundColor: const Color(0xFF16A34A),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      _fetchData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update status: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _handleMoveToBin(CrmLead lead) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Move Lead to Bin'),
+        content: Text(
+          'Move "${lead.name.isNotEmpty ? lead.name : lead.phone}" to Bin? You can restore it anytime from Lead Mine.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            child: const Text('Move to Bin'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await context.read<CrmRepository>().moveToBin(lead.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lead moved to Bin'), backgroundColor: Color(0xFFEA580C)),
+      );
+      _fetchData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to move to Bin: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _handlePermanentDelete(CrmLead lead) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Permanently?'),
+        content: Text(
+          'Permanently delete "${lead.name.isNotEmpty ? lead.name : lead.phone}"? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+            child: const Text('Delete Forever'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await context.read<CrmRepository>().permanentlyDeleteFromBin(lead.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lead permanently deleted'), backgroundColor: Color(0xFFDC2626)),
+      );
+      _fetchData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to delete: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _handleBulkMoveToBin() async {
+    final activeIds = _leads
+        .where((l) => _selectedIds.contains(l.id) && !l.isDeleted)
+        .map((l) => l.id)
+        .toList();
+    if (activeIds.isEmpty) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Move Selected to Bin'),
+        content: Text('Move ${activeIds.length} active lead(s) to Bin?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            child: const Text('Move to Bin'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await context.read<CrmRepository>().bulkMoveLeadsToBin(activeIds);
+      if (!mounted) return;
+      setState(() => _selectedIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${activeIds.length} lead(s) moved to Bin')),
+      );
+      _fetchData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bulk move failed: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _handleBulkRestore() async {
+    final binIds = _leads
+        .where((l) => _selectedIds.contains(l.id) && l.isDeleted)
+        .map((l) => l.id)
+        .toList();
+    if (binIds.isEmpty) return;
+    try {
+      await context.read<CrmRepository>().bulkRestoreFromBin(binIds);
+      if (!mounted) return;
+      setState(() => _selectedIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${binIds.length} lead(s) restored'),
+          backgroundColor: const Color(0xFF16A34A),
+        ),
+      );
+      _fetchData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bulk restore failed: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _handleBulkPermanentDelete() async {
+    final binIds = _leads
+        .where((l) => _selectedIds.contains(l.id) && l.isDeleted)
+        .map((l) => l.id)
+        .toList();
+    if (binIds.isEmpty) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Permanently Delete Selected?'),
+        content: Text('Permanently delete ${binIds.length} lead(s) from Bin? This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+            child: const Text('Delete Forever'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await context.read<CrmRepository>().bulkPermanentlyDeleteFromBin(binIds);
+      if (!mounted) return;
+      setState(() => _selectedIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${binIds.length} lead(s) permanently deleted')),
+      );
+      _fetchData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bulk delete failed: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _showFollowUpDialog(CrmLead lead) async {
+    DateTime pickedDate = DateTime.now().add(const Duration(days: 1));
+    TimeOfDay pickedTime = const TimeOfDay(hour: 11, minute: 0);
+    final remarksCtrl = TextEditingController();
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final scheduled = DateTime(
+            pickedDate.year,
+            pickedDate.month,
+            pickedDate.day,
+            pickedTime.hour,
+            pickedTime.minute,
+          );
+          return AlertDialog(
+            title: Text('Schedule Follow-up · ${lead.name.isNotEmpty ? lead.name : lead.phone}'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                        label: Text(DateFormat('dd MMM yyyy').format(pickedDate)),
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final d = await showDatePicker(
+                                  context: ctx,
+                                  initialDate: pickedDate,
+                                  firstDate: DateTime.now().subtract(const Duration(days: 1)),
+                                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                                );
+                                if (d != null) setDlg(() => pickedDate = d);
+                              },
+                      ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.access_time_rounded, size: 16),
+                        label: Text(pickedTime.format(ctx)),
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final t = await showTimePicker(context: ctx, initialTime: pickedTime);
+                                if (t != null) setDlg(() => pickedTime = t);
+                              },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: remarksCtrl,
+                    maxLines: 3,
+                    enabled: !saving,
+                    decoration: const InputDecoration(
+                      labelText: 'Follow-up Remarks',
+                      hintText: 'Notes for next call/visit...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dlgCtx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDlg(() => saving = true);
+                        try {
+                          await context.read<CrmRepository>().scheduleFollowUp({
+                            'leadId': lead.id,
+                            'scheduledDate': scheduled.toIso8601String(),
+                            'remarks': remarksCtrl.text.trim(),
+                          });
+                          if (!mounted) return;
+                          Navigator.pop(dlgCtx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Follow-up scheduled'),
+                              backgroundColor: Color(0xFF16A34A),
+                            ),
+                          );
+                          _fetchData();
+                        } catch (e) {
+                          setDlg(() => saving = false);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+                          );
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Schedule'),
+              ),
+            ],
+          );
+        },
+      ),
+    ).whenComplete(remarksCtrl.dispose);
+  }
+
+  Future<void> _showAssignDialog(CrmLead lead) async {
+    if (_salesUsers.isEmpty) {
+      await _fetchSalesUsers();
+    }
+    if (!mounted) return;
+
+    CrmSalesUser? selectedTelecaller =
+        _salesUsers.where((u) => u.employeeId == lead.telecallerId).firstOrNull;
+    CrmSalesUser? selectedSalesRep =
+        _salesUsers.where((u) => u.employeeId == lead.assignedToId).firstOrNull;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Assign Staff · ${lead.name.isNotEmpty ? lead.name : lead.phone}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NbSearchableDropdown<CrmSalesUser>(
+                  label: 'Allocated Telecaller',
+                  hint: 'Select telecaller...',
+                  items: _salesUsers,
+                  value: selectedTelecaller,
+                  itemLabel: (u) => u.fullName,
+                  itemSubtitle: (u) => '${u.designation ?? "Staff"} • Employee ID: ${u.employeeId}',
+                  prefixIcon: Icons.headset_mic_rounded,
+                  allowClear: true,
+                  onChanged: (v) => setDlg(() => selectedTelecaller = v),
+                ),
+                const SizedBox(height: 12),
+                NbSearchableDropdown<CrmSalesUser>(
+                  label: 'Assigned Sales Representative',
+                  hint: 'Select sales rep...',
+                  items: _salesUsers,
+                  value: selectedSalesRep,
+                  itemLabel: (u) => u.fullName,
+                  itemSubtitle: (u) => '${u.designation ?? "Staff"} • Employee ID: ${u.employeeId}',
+                  prefixIcon: Icons.assignment_ind_rounded,
+                  allowClear: true,
+                  onChanged: (v) => setDlg(() => selectedSalesRep = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dlgCtx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDlg(() => saving = true);
+                      try {
+                        await context.read<CrmRepository>().updateLead(lead.id, {
+                          'telecallerId': selectedTelecaller?.employeeId,
+                          'assignedToId': selectedSalesRep?.employeeId,
+                        });
+                        if (!mounted) return;
+                        Navigator.pop(dlgCtx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Lead assignment updated'),
+                            backgroundColor: Color(0xFF16A34A),
+                          ),
+                        );
+                        _fetchData();
+                      } catch (e) {
+                        setDlg(() => saving = false);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Failed to assign: $e'), backgroundColor: Colors.red),
+                        );
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Assignment'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showEditLeadDialog(CrmLead lead) async {
+    final nameCtrl = TextEditingController(text: lead.name);
+    final rawPhone = lead.phone.isNotEmpty
+        ? lead.phone
+        : (lead.customFields['Phone']?.toString() ?? lead.customFields['phone']?.toString() ?? '');
+    final initialCc = lead.customFields['countryCode']?.toString() ??
+        lead.customFields['country_code']?.toString() ??
+        lead.customFields['isd']?.toString();
+    final parsedPhone = parseCountryPhone(rawPhone, initialCc);
+    final ccCtrl = TextEditingController(
+      text: '+${parsedPhone.countryCode.isNotEmpty ? parsedPhone.countryCode : "91"}',
+    );
+    final phoneCtrl = TextEditingController(
+      text: rawPhone.contains('*') ? rawPhone : parsedPhone.nationalNumber,
+    );
+    final notesCtrl = TextEditingController(
+      text: (lead.customFields['Notes'] ??
+              lead.customFields['Remarks'] ??
+              lead.customFields['remarks'] ??
+              lead.customFields['notes'] ??
+              '')
+          .toString(),
+    );
+
+    const standardSources = <String>[
+      'With CP',
+      'Walk-in',
+      'WhatsApp Lead',
+      'Hoardings',
+      'Newspaper',
+      'Meta',
+      'Reference',
+      'Google Ads',
+      'Other',
+    ];
+    final existingCpName = (lead.channelPartnerName ??
+            lead.customFields['CP_Firm_Name']?.toString() ??
+            lead.customFields['channelPartnerName']?.toString() ??
+            '')
+        .trim();
+    final existingRefName =
+        (lead.referenceName ?? lead.customFields['referenceName']?.toString() ?? '').trim();
+    final existingRefTypeRaw =
+        (lead.referenceType ?? lead.customFields['referenceType']?.toString() ?? 'Client').trim();
+    String selectedRefType =
+        ['Client', 'Employee', 'B2B', 'Other'].contains(existingRefTypeRaw)
+            ? existingRefTypeRaw
+            : 'Client';
+    final rawSource = (lead.customFields['Source'] ??
+            lead.customFields['source'] ??
+            lead.customFields['lead_source_type'] ??
+            lead.customFields['leadSource'] ??
+            lead.customFields['lead_source'] ??
+            '')
+        .toString()
+        .trim();
+
+    String resolveInitialSource() {
+      if (existingCpName.isNotEmpty) return 'With CP';
+      if (existingRefName.isNotEmpty) return 'Reference';
+      final lower = rawSource.toLowerCase();
+      if (lower == 'walk in' || lower == 'walk-in' || lower == 'walkin') return 'Walk-in';
+      if (lower == 'with cp' || lower == 'cp') return 'With CP';
+      if (lower == 'whatsapp' || lower == 'whatsapp lead') return 'WhatsApp Lead';
+      if (lower == 'hoarding' || lower == 'hoardings') return 'Hoardings';
+      if (lower == 'newspaper') return 'Newspaper';
+      if (lower == 'meta' || lower == 'facebook') return 'Meta';
+      if (lower == 'reference' || lower == 'referral') return 'Reference';
+      if (lower == 'google' || lower == 'google ads') return 'Google Ads';
+      if (lower == 'other') return 'Other';
+      if (rawSource.isNotEmpty) return rawSource;
+      if (!lead.isManual && lead.leadSource == 'META') return 'Meta';
+      if (!lead.isManual && lead.leadSource == 'GOOGLE') return 'Google Ads';
+      return 'Walk-in';
+    }
+
+    String selectedLeadSource = resolveInitialSource();
+    final sourceItems = <String>[
+      ...standardSources,
+      if (!standardSources.contains(selectedLeadSource)) selectedLeadSource,
+    ];
+    String? selectedHubPartnerId = lead.customFields['hubPartnerId']?.toString();
+    List<HubPartner> hubCps = [];
+    bool hubCpsLoaded = false;
+    final cpNameCtrl = TextEditingController(text: existingCpName);
+    final cpPhoneRaw = (lead.customFields['channelPartnerPhone'] ?? '').toString().trim();
+    final parsedCpPhone = parseCountryPhone(cpPhoneRaw, null);
+    final cpCcCtrl = TextEditingController(
+      text: '+${parsedCpPhone.countryCode.isNotEmpty ? parsedCpPhone.countryCode : "91"}',
+    );
+    final cpPhoneCtrl = TextEditingController(text: parsedCpPhone.nationalNumber);
+    final refNameCtrl = TextEditingController(text: existingRefName);
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          if (!hubCpsLoaded) {
+            hubCpsLoaded = true;
+            context.read<CrmRepository>().getHubPartners(role: 'CP').then((list) {
+              if (dlgCtx.mounted) setDlg(() => hubCps = list);
+            }).catchError((_) {});
+          }
+          return AlertDialog(
+            title: Text('Edit Lead · ${lead.name.isNotEmpty ? lead.name : lead.phone}'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      enabled: !saving,
+                      decoration: const InputDecoration(
+                        labelText: 'Client Name *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 88,
+                          child: TextField(
+                            controller: ccCtrl,
+                            enabled: !saving,
+                            keyboardType: TextInputType.phone,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
+                              LengthLimitingTextInputFormatter(5),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Code',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: phoneCtrl,
+                            enabled: !saving,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Phone Number *',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    NbDropdownButtonFormField<String>(
+                      initialValue: selectedLeadSource,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Source',
+                        prefixIcon: Icon(Icons.source_rounded),
+                        border: OutlineInputBorder(),
+                      ),
+                      items: sourceItems.map((src) {
+                        final label = switch (src) {
+                          'With CP' => '🤝 With CP (Channel Partner)',
+                          'Walk-in' => '🚶 Walk-in',
+                          'WhatsApp Lead' => '💬 WhatsApp Lead',
+                          'Hoardings' => '🪧 Hoardings',
+                          'Newspaper' => '📰 Newspaper',
+                          'Meta' => '⚡ Meta',
+                          'Reference' => '👥 Reference / Referral',
+                          'Google Ads' => '🔍 Google Ads',
+                          'Other' => '📋 Other',
+                          _ => src,
+                        };
+                        return DropdownMenuItem(
+                          value: src,
+                          child: Text(label, overflow: TextOverflow.ellipsis),
+                        );
+                      }).toList(),
+                      onChanged: saving
+                          ? null
+                          : (val) {
+                              if (val != null) setDlg(() => selectedLeadSource = val);
+                            },
+                    ),
+                    if (selectedLeadSource == 'With CP') ...[
+                      const SizedBox(height: 12),
+                      if (hubCps.isNotEmpty) ...[
+                        NbDropdownButtonFormField<String>(
+                          initialValue: hubCps.any((p) => p.id == selectedHubPartnerId)
+                              ? selectedHubPartnerId
+                              : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Select Registered CP Firm (Optional)',
+                            prefixIcon: Icon(Icons.business_rounded, size: 20),
+                            border: OutlineInputBorder(),
+                          ),
+                          items: hubCps.map((p) {
+                            final firm = p.companyOrFirmName?.trim() ?? '';
+                            final contact = p.contactPersonName?.trim() ?? '';
+                            final label = firm.isNotEmpty
+                                ? firm
+                                : (contact.isNotEmpty ? contact : p.email);
+                            return DropdownMenuItem(
+                              value: p.id,
+                              child: Text(label, overflow: TextOverflow.ellipsis),
+                            );
+                          }).toList(),
+                          onChanged: saving
+                              ? null
+                              : (val) {
+                                  if (val == null) return;
+                                  final picked = hubCps.where((p) => p.id == val).firstOrNull;
+                                  setDlg(() {
+                                    selectedHubPartnerId = val;
+                                    if (picked != null) {
+                                      final firm = picked.companyOrFirmName?.trim() ?? '';
+                                      final contact = picked.contactPersonName?.trim() ?? '';
+                                      cpNameCtrl.text = firm.isNotEmpty ? firm : contact;
+                                      final pPhone = picked.phone?.trim() ?? '';
+                                      if (pPhone.isNotEmpty) {
+                                        final parsed = parseCountryPhone(pPhone, null);
+                                        cpCcCtrl.text =
+                                            '+${parsed.countryCode.isNotEmpty ? parsed.countryCode : "91"}';
+                                        cpPhoneCtrl.text = parsed.nationalNumber;
+                                      }
+                                    }
+                                  });
+                                },
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextField(
+                        controller: cpNameCtrl,
+                        enabled: !saving,
+                        decoration: const InputDecoration(
+                          labelText: 'CP Firm Name *',
+                          prefixIcon: Icon(Icons.badge_rounded, size: 20),
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 88,
+                            child: TextField(
+                              controller: cpCcCtrl,
+                              enabled: !saving,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(
+                                labelText: 'Code',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: cpPhoneCtrl,
+                              enabled: !saving,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(
+                                labelText: 'Channel Partner Number',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else if (selectedLeadSource == 'Reference') ...[
+                      const SizedBox(height: 12),
+                      NbDropdownButtonFormField<String>(
+                        initialValue: selectedRefType,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Reference Type *',
+                          prefixIcon: Icon(Icons.category_rounded),
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'Client', child: Text('Existing Client')),
+                          DropdownMenuItem(value: 'Employee', child: Text('Employee Reference')),
+                          DropdownMenuItem(value: 'B2B', child: Text('B2B Partner')),
+                          DropdownMenuItem(value: 'Other', child: Text('Other')),
+                        ],
+                        onChanged: saving
+                            ? null
+                            : (val) {
+                                if (val != null) setDlg(() => selectedRefType = val);
+                              },
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: refNameCtrl,
+                        enabled: !saving,
+                        decoration: const InputDecoration(
+                          labelText: 'Referrer Name *',
+                          prefixIcon: Icon(Icons.person_pin_rounded, size: 20),
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: notesCtrl,
+                      enabled: !saving,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Notes / Remarks',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dlgCtx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        final cpName = cpNameCtrl.text.trim();
+                        final refName = refNameCtrl.text.trim();
+                        if (name.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Client Name is required.')),
+                          );
+                          return;
+                        }
+                        if (selectedLeadSource == 'With CP' && cpName.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('CP Firm Name is required.')),
+                          );
+                          return;
+                        }
+                        if (selectedLeadSource == 'Reference' && refName.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Referrer Name is required.')),
+                          );
+                          return;
+                        }
+
+                        final rawP = phoneCtrl.text.trim();
+                        final composedPhone = rawP.contains('*')
+                            ? lead.phone
+                            : composeInternationalPhone(
+                                countryCode: ccCtrl.text,
+                                nationalNumber: rawP.replaceAll(RegExp(r'\D'), ''),
+                              );
+                        final cpPhone = composeInternationalPhone(
+                          countryCode: cpCcCtrl.text,
+                          nationalNumber: cpPhoneCtrl.text.replaceAll(RegExp(r'\D'), ''),
+                        );
+
+                        final customFields = Map<String, dynamic>.from(lead.customFields);
+                        customFields['Notes'] = notesCtrl.text.trim();
+                        customFields['Remarks'] = notesCtrl.text.trim();
+                        customFields['Source'] = selectedLeadSource;
+                        customFields['source'] = selectedLeadSource;
+                        customFields['leadSource'] = selectedLeadSource;
+                        customFields['lead_source_type'] = selectedLeadSource;
+
+                        if (selectedLeadSource == 'With CP') {
+                          customFields['CP_Firm_Name'] = cpName;
+                          customFields['channelPartnerName'] = cpName;
+                          if (cpPhone.isNotEmpty) {
+                            customFields['channelPartnerPhone'] = cpPhone;
+                          } else {
+                            customFields.remove('channelPartnerPhone');
+                          }
+                          if (selectedHubPartnerId != null && selectedHubPartnerId!.isNotEmpty) {
+                            customFields['hubPartnerId'] = selectedHubPartnerId;
+                          }
+                          customFields.remove('referenceType');
+                          customFields.remove('referenceName');
+                        } else if (selectedLeadSource == 'Reference') {
+                          customFields['referenceType'] = selectedRefType;
+                          customFields['referenceName'] = refName;
+                          customFields.remove('CP_Firm_Name');
+                          customFields.remove('channelPartnerName');
+                          customFields.remove('channelPartnerPhone');
+                          customFields.remove('hubPartnerId');
+                        } else {
+                          customFields.remove('CP_Firm_Name');
+                          customFields.remove('channelPartnerName');
+                          customFields.remove('channelPartnerPhone');
+                          customFields.remove('hubPartnerId');
+                          customFields.remove('referenceType');
+                          customFields.remove('referenceName');
+                        }
+
+                        setDlg(() => saving = true);
+                        try {
+                          await context.read<CrmRepository>().updateLead(lead.id, {
+                            'name': name,
+                            if (composedPhone.isNotEmpty) 'phone': composedPhone,
+                            'channelPartnerName': selectedLeadSource == 'With CP' ? cpName : null,
+                            'referenceType': selectedLeadSource == 'Reference' ? selectedRefType : null,
+                            'referenceName': selectedLeadSource == 'Reference' ? refName : null,
+                            'customFields': customFields,
+                          });
+                          if (!mounted) return;
+                          Navigator.pop(dlgCtx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Lead updated'),
+                              backgroundColor: Color(0xFF16A34A),
+                            ),
+                          );
+                          _fetchData();
+                        } catch (e) {
+                          setDlg(() => saving = false);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to update: $e'), backgroundColor: Colors.red),
+                          );
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Save Changes'),
+              ),
+            ],
+          );
+        },
+      ),
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      ccCtrl.dispose();
+      phoneCtrl.dispose();
+      notesCtrl.dispose();
+      cpNameCtrl.dispose();
+      cpCcCtrl.dispose();
+      cpPhoneCtrl.dispose();
+      refNameCtrl.dispose();
+    });
   }
 
   void _exportCsv() {
@@ -1045,6 +1906,60 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
           ),
           const Divider(height: 1),
 
+          if (_selectedIds.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.18 : 0.08),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${_selectedIds.length} selected',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                  ),
+                  if (_leads.any((l) => _selectedIds.contains(l.id) && !l.isDeleted))
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.redAccent,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                      label: const Text('Move to Bin', style: TextStyle(fontSize: 12)),
+                      onPressed: _handleBulkMoveToBin,
+                    ),
+                  if (_leads.any((l) => _selectedIds.contains(l.id) && l.isDeleted)) ...[
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.restore_from_trash_rounded, size: 16),
+                      label: const Text('Restore Selected', style: TextStyle(fontSize: 12)),
+                      onPressed: _handleBulkRestore,
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFDC2626),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.delete_forever_rounded, size: 16),
+                      label: const Text('Delete Forever', style: TextStyle(fontSize: 12)),
+                      onPressed: _handleBulkPermanentDelete,
+                    ),
+                  ],
+                  TextButton(
+                    onPressed: () => setState(() => _selectedIds.clear()),
+                    child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+          ],
+
           // Table Content
           if (_leads.isEmpty)
             Padding(
@@ -1063,6 +1978,8 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
             LayoutBuilder(
               builder: (context, constraints) {
                 if (constraints.maxWidth >= 800) {
+                  final allSelected =
+                      _leads.isNotEmpty && _leads.every((l) => _selectedIds.contains(l.id));
                   return SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: ConstrainedBox(
@@ -1075,17 +1992,32 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                         dataRowMaxHeight: 56,
                         horizontalMargin: 16,
                         columnSpacing: 18,
-                        columns: const [
-                          DataColumn(label: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Client Name', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Phone / WhatsApp', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Campaign', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Allocated Telecaller', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Pipeline Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Archival / Bin', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Source', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Date Added', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
-                          DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                        columns: [
+                          DataColumn(
+                            label: Checkbox(
+                              value: allSelected,
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (v) {
+                                setState(() {
+                                  if (v == true) {
+                                    _selectedIds.addAll(_leads.map((l) => l.id));
+                                  } else {
+                                    _selectedIds.clear();
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                          const DataColumn(label: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Client Name', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Phone / WhatsApp', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Campaign', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Allocated Telecaller', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Pipeline Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Archival / Bin', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Source', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Date Added', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
+                          const DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5))),
                         ],
                         rows: _leads.asMap().entries.map((entry) {
                           final idx = (_currentPage - 1) * _pageSize + entry.key + 1;
@@ -1115,9 +2047,25 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
   }
 
   DataRow _buildDataRow(int idx, CrmLead lead, bool isDark, Color textMuted) {
+    final isSelected = _selectedIds.contains(lead.id);
     return DataRow(
       onSelectChanged: (_) => _openLeadDetail(lead),
       cells: [
+        DataCell(
+          Checkbox(
+            value: isSelected,
+            visualDensity: VisualDensity.compact,
+            onChanged: (v) {
+              setState(() {
+                if (v == true) {
+                  _selectedIds.add(lead.id);
+                } else {
+                  _selectedIds.remove(lead.id);
+                }
+              });
+            },
+          ),
+        ),
         DataCell(Text('#$idx', style: TextStyle(fontSize: 11, color: textMuted))),
         DataCell(
           Row(
@@ -1193,7 +2141,36 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
             ],
           ),
         ),
-        DataCell(_buildStatusBadge(lead.status)),
+        DataCell(
+          lead.isDeleted
+              ? _buildStatusBadge(lead.status)
+              : PopupMenuButton<CrmStatus>(
+                  tooltip: 'Change Status',
+                  onSelected: (s) => _updateLeadStatus(lead, s),
+                  itemBuilder: (_) => CrmStatus.values
+                      .map(
+                        (s) => PopupMenuItem<CrmStatus>(
+                          value: s,
+                          child: Row(
+                            children: [
+                              Icon(_getStatusIcon(s), size: 15, color: _getStatusColor(s)),
+                              const SizedBox(width: 8),
+                              Text(s.displayName, style: const TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildStatusBadge(lead.status),
+                      const SizedBox(width: 2),
+                      Icon(Icons.arrow_drop_down_rounded, size: 16, color: textMuted),
+                    ],
+                  ),
+                ),
+        ),
         DataCell(_buildBinStatusBadge(lead)),
         DataCell(_buildSourceBadge(lead)),
         DataCell(
@@ -1214,6 +2191,24 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                 onPressed: () => _openLeadDetail(lead),
               ),
+              if (!lead.isDeleted) ...[
+                IconButton(
+                  tooltip: 'Edit Lead & Source',
+                  icon: Icon(Icons.edit_outlined, size: 17, color: textMuted),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  onPressed: () => _showEditLeadDialog(lead),
+                ),
+                IconButton(
+                  tooltip: 'Schedule Follow-up',
+                  icon: const Icon(Icons.event_repeat_rounded, size: 17, color: Color(0xFFEA580C)),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  onPressed: () => _showFollowUpDialog(lead),
+                ),
+              ],
               if (lead.isDeleted)
                 IconButton(
                   tooltip: 'Restore from Bin',
@@ -1223,6 +2218,82 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   onPressed: () => _handleRestoreLead(lead),
                 ),
+              PopupMenuButton<String>(
+                tooltip: 'More actions',
+                icon: Icon(Icons.more_vert_rounded, size: 17, color: textMuted),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                onSelected: (val) {
+                  if (val == 'assign') {
+                    _showAssignDialog(lead);
+                  } else if (val == 'copy') {
+                    _copyPhone(lead.phone);
+                  } else if (val == 'bin') {
+                    _handleMoveToBin(lead);
+                  } else if (val == 'restore') {
+                    _handleRestoreLead(lead);
+                  } else if (val == 'delete') {
+                    _handlePermanentDelete(lead);
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (!lead.isDeleted)
+                    const PopupMenuItem(
+                      value: 'assign',
+                      child: Row(
+                        children: [
+                          Icon(Icons.assignment_ind_rounded, size: 16, color: Color(0xFF6366F1)),
+                          SizedBox(width: 8),
+                          Text('Allocate / Assign Staff', style: TextStyle(fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  if (lead.phone.trim().isNotEmpty)
+                    const PopupMenuItem(
+                      value: 'copy',
+                      child: Row(
+                        children: [
+                          Icon(Icons.copy_rounded, size: 16),
+                          SizedBox(width: 8),
+                          Text('Copy Phone Number', style: TextStyle(fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  if (!lead.isDeleted)
+                    const PopupMenuItem(
+                      value: 'bin',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
+                          SizedBox(width: 8),
+                          Text('Move to Bin', style: TextStyle(fontSize: 12, color: Colors.redAccent)),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    const PopupMenuItem(
+                      value: 'restore',
+                      child: Row(
+                        children: [
+                          Icon(Icons.restore_from_trash_rounded, size: 16, color: Color(0xFF16A34A)),
+                          SizedBox(width: 8),
+                          Text('Restore from Bin', style: TextStyle(fontSize: 12, color: Color(0xFF16A34A))),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_forever_rounded, size: 16, color: Color(0xFFDC2626)),
+                          SizedBox(width: 8),
+                          Text('Delete Permanently', style: TextStyle(fontSize: 12, color: Color(0xFFDC2626))),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -1231,6 +2302,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
   }
 
   Widget _buildMobileLeadItem(CrmLead lead, bool isDark, Color textMuted) {
+    final isSelected = _selectedIds.contains(lead.id);
     return InkWell(
       onTap: () => _openLeadDetail(lead),
       child: Padding(
@@ -1240,6 +2312,19 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
           children: [
             Row(
               children: [
+                Checkbox(
+                  value: isSelected,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (v) {
+                    setState(() {
+                      if (v == true) {
+                        _selectedIds.add(lead.id);
+                      } else {
+                        _selectedIds.remove(lead.id);
+                      }
+                    });
+                  },
+                ),
                 Expanded(
                   child: Text(
                     lead.name.trim().isNotEmpty ? lead.name : 'Unknown Client',
@@ -1256,7 +2341,34 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                 const SizedBox(width: 4),
                 Text(lead.phone, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 const Spacer(),
-                _buildStatusBadge(lead.status),
+                if (lead.isDeleted)
+                  _buildStatusBadge(lead.status)
+                else
+                  PopupMenuButton<CrmStatus>(
+                    tooltip: 'Change Status',
+                    onSelected: (s) => _updateLeadStatus(lead, s),
+                    itemBuilder: (_) => CrmStatus.values
+                        .map(
+                          (s) => PopupMenuItem<CrmStatus>(
+                            value: s,
+                            child: Row(
+                              children: [
+                                Icon(_getStatusIcon(s), size: 15, color: _getStatusColor(s)),
+                                const SizedBox(width: 8),
+                                Text(s.displayName, style: const TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildStatusBadge(lead.status),
+                        Icon(Icons.arrow_drop_down_rounded, size: 16, color: textMuted),
+                      ],
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 6),
@@ -1269,6 +2381,64 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                 _buildSourceBadge(lead),
                 if (lead.telecallerName != null)
                   _buildTagPill(lead.telecallerName!, const Color(0xFF16A34A)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _openLeadDetail(lead),
+                  icon: const Icon(Icons.visibility_rounded, size: 14, color: Color(0xFF6366F1)),
+                  label: const Text('Details', style: TextStyle(fontSize: 11, color: Color(0xFF6366F1))),
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                ),
+                TextButton.icon(
+                  onPressed: () => showSendWhatsappDialog(context, lead: lead),
+                  icon: const Icon(Icons.chat_bubble_rounded, size: 14, color: Color(0xFF22C55E)),
+                  label: const Text('WhatsApp', style: TextStyle(fontSize: 11, color: Color(0xFF22C55E))),
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                ),
+                if (!lead.isDeleted) ...[
+                  TextButton.icon(
+                    onPressed: () => _showEditLeadDialog(lead),
+                    icon: const Icon(Icons.edit_outlined, size: 14),
+                    label: const Text('Edit', style: TextStyle(fontSize: 11)),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _showFollowUpDialog(lead),
+                    icon: const Icon(Icons.event_repeat_rounded, size: 14, color: Color(0xFFEA580C)),
+                    label: const Text('Follow-up', style: TextStyle(fontSize: 11, color: Color(0xFFEA580C))),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _showAssignDialog(lead),
+                    icon: const Icon(Icons.assignment_ind_rounded, size: 14, color: Color(0xFF6366F1)),
+                    label: const Text('Assign', style: TextStyle(fontSize: 11, color: Color(0xFF6366F1))),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _handleMoveToBin(lead),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Colors.redAccent),
+                    label: const Text('Bin', style: TextStyle(fontSize: 11, color: Colors.redAccent)),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  ),
+                ] else ...[
+                  TextButton.icon(
+                    onPressed: () => _handleRestoreLead(lead),
+                    icon: const Icon(Icons.restore_from_trash_rounded, size: 14, color: Color(0xFF16A34A)),
+                    label: const Text('Restore', style: TextStyle(fontSize: 11, color: Color(0xFF16A34A))),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _handlePermanentDelete(lead),
+                    icon: const Icon(Icons.delete_forever_rounded, size: 14, color: Color(0xFFDC2626)),
+                    label: const Text('Delete', style: TextStyle(fontSize: 11, color: Color(0xFFDC2626))),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  ),
+                ],
               ],
             ),
           ],
@@ -1346,7 +2516,21 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
   }
 
   Widget _buildSourceBadge(CrmLead lead) {
-    if (!lead.isManual && lead.leadSource == 'META') {
+    final cpName = lead.channelPartnerName ?? lead.customFields['channelPartnerName']?.toString();
+    final refName = lead.referenceName ?? lead.customFields['referenceName']?.toString();
+    final explicitSource = lead.customFields['Source']?.toString() ??
+        lead.customFields['source']?.toString() ??
+        lead.customFields['lead_source_type']?.toString() ??
+        lead.customFields['leadSource']?.toString() ??
+        lead.customFields['lead_source']?.toString();
+
+    if (cpName != null && cpName.trim().isNotEmpty) {
+      return _buildTagPill('🤝 CP: ${cpName.trim()}', const Color(0xFFD97706));
+    } else if (refName != null && refName.trim().isNotEmpty) {
+      return _buildTagPill('👥 Ref: ${refName.trim()}', const Color(0xFF0EA5E9));
+    } else if (explicitSource != null && explicitSource.trim().isNotEmpty) {
+      return _buildTagPill(explicitSource.trim(), const Color(0xFF6366F1));
+    } else if (!lead.isManual && lead.leadSource == 'META') {
       return _buildTagPill('⚡ Meta', const Color(0xFF2563EB));
     } else if (!lead.isManual && lead.leadSource == 'GOOGLE') {
       return _buildTagPill('🔍 Google', const Color(0xFFEA4335));
