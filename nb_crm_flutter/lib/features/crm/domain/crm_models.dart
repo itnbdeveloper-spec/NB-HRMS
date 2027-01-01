@@ -437,6 +437,60 @@ class CrmLead {
 
   bool get isDuplicateLead => customFields['isDuplicate'] == true;
 
+  /// All distinct phone numbers for this lead: Primary + any alternative numbers.
+  List<({String label, String phone})> get allPhoneNumbers {
+    final result = <({String label, String phone})>[];
+    final seenDigits = <String>{};
+
+    void addNumber(String label, String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+      final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+      final key = digits.length >= 10
+          ? digits.substring(digits.length - 10)
+          : (digits.isNotEmpty ? digits : trimmed);
+      if (seenDigits.contains(key)) return;
+      seenDigits.add(key);
+      result.add((label: label, phone: trimmed));
+    }
+
+    addNumber('Primary', phone);
+
+    var altIdx = 1;
+    final listRaw = customFields['alternateNumbers'];
+    if (listRaw is List) {
+      for (final item in listRaw) {
+        final s = item?.toString().trim() ?? '';
+        if (s.isNotEmpty) {
+          addNumber('Alternate ${altIdx++}', s);
+        }
+      }
+    }
+
+    for (final key in const [
+      'altPhone',
+      'alternatePhone',
+      'Alternate Phone',
+      'Secondary Phone',
+      'alternateNo',
+      'Alternate_Phone',
+    ]) {
+      final s = customFields[key]?.toString().trim() ?? '';
+      if (s.isNotEmpty) {
+        addNumber('Alternate ${altIdx++}', s);
+      }
+    }
+
+    return result;
+  }
+
+  /// Alternative phone numbers only (excluding primary).
+  List<String> get alternatePhoneNumbers {
+    final all = allPhoneNumbers;
+    if (all.length <= 1) return const [];
+    return all.skip(1).map((e) => e.phone).toList();
+  }
+
   bool get isTransferredLead {
     if (customFields['isCpTransferred'] == true) return true;
     final cpHist = customFields['cpHistory'];

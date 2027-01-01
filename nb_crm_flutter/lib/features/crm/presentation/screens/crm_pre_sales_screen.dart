@@ -3844,10 +3844,14 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         tooltip: 'Click-to-Call',
                         icon: const Icon(Icons.phone_in_talk_rounded, color: Color(0xFF16A34A)),
                         onPressed: () async {
+                          final matchingLead = state.leads
+                              .where((l) => l.id == f.leadId)
+                              .firstOrNull;
                           final dial = await showClickToCallDialDialog(
                             context,
                             phone: f.leadPhone ?? '',
                             leadName: f.leadName,
+                            phoneChoices: matchingLead?.allPhoneNumbers,
                           );
                           if (dial == null || !context.mounted) return;
                           context.read<CrmLeadsBloc>().add(
@@ -4461,6 +4465,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       countryCode: lead.customFields?['countryCode']?.toString() ??
           lead.customFields?['CountryCode']?.toString() ??
           lead.customFields?['isd']?.toString(),
+      phoneChoices: lead.allPhoneNumbers,
     );
     if (dial == null || !mounted) return;
 
@@ -11196,6 +11201,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     final cpPhoneController = TextEditingController();
     final cpCountryCodeController = TextEditingController(text: '+91');
     final phoneCountryCodeController = TextEditingController(text: '+91');
+    final altPhoneControllers = <TextEditingController>[];
     final refNameController = TextEditingController();
     final locationController = TextEditingController();
     final occupationController = TextEditingController();
@@ -12112,6 +12118,67 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                 );
               }).toList(),
 
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Alternative Numbers',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => setDialogState(() {
+                            altPhoneControllers.add(TextEditingController());
+                          }),
+                          icon: const Icon(Icons.add_call, size: 16),
+                          label: const Text('Add Number', style: TextStyle(fontSize: 12)),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        ),
+                      ],
+                    ),
+                    for (var i = 0; i < altPhoneControllers.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: altPhoneControllers[i],
+                                keyboardType: TextInputType.phone,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
+                                  LengthLimitingTextInputFormatter(18),
+                                ],
+                                decoration: InputDecoration(
+                                  hintText: 'Alternative number ${i + 1}',
+                                  prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: 'Remove number',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                final removed = altPhoneControllers.removeAt(i);
+                                setDialogState(() {});
+                                removed.dispose();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
               if (showExtraLocation) ...[
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
@@ -12379,6 +12446,14 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             customFields['source'] = selectedLeadSource;
             customFields['leadSource'] = selectedLeadSource;
             customFields['lead_source_type'] = selectedLeadSource;
+            final altPhones = altPhoneControllers
+                .map((c) => c.text.trim())
+                .where((s) => s.isNotEmpty)
+                .toList();
+            if (altPhones.isNotEmpty) {
+              customFields['alternateNumbers'] = altPhones;
+              customFields['altPhone'] = altPhones.first;
+            }
             if (locationController.text.trim().isNotEmpty) {
               customFields['Location'] = locationController.text.trim();
             }
@@ -12496,6 +12571,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     ).whenComplete(() {
       visitorSearchDebounce?.cancel();
       visitorSearchCtrl.dispose();
+      for (final c in altPhoneControllers) {
+        c.dispose();
+      }
     });
   }
 
@@ -12705,6 +12783,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     );
     final cpPhoneController = TextEditingController(text: parsedCpPhone.nationalNumber);
     final refNameController = TextEditingController(text: existingRefName);
+    final altPhoneControllers = lead.alternatePhoneNumbers
+        .map((n) => TextEditingController(text: n))
+        .toList();
     final uploadedDocs = <String, Map<String, dynamic>>{};
     try {
       final rawDocs = lead.customFields['loan_documents'];
@@ -13203,6 +13284,80 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     );
                   }),
 
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Alternative Numbers',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (!effectiveReadOnly)
+                              TextButton.icon(
+                                onPressed: () => setEditState(() {
+                                  altPhoneControllers.add(TextEditingController());
+                                }),
+                                icon: const Icon(Icons.add_call, size: 16),
+                                label: const Text('Add Number', style: TextStyle(fontSize: 12)),
+                                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                              ),
+                          ],
+                        ),
+                        if (altPhoneControllers.isEmpty && effectiveReadOnly)
+                          Text(
+                            'None',
+                            style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                          ),
+                        for (var i = 0; i < altPhoneControllers.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: altPhoneControllers[i],
+                                    readOnly: effectiveReadOnly,
+                                    keyboardType: TextInputType.phone,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
+                                      LengthLimitingTextInputFormatter(18),
+                                    ],
+                                    decoration: InputDecoration(
+                                      hintText: 'Alternative number ${i + 1}',
+                                      prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                                      border: const OutlineInputBorder(),
+                                      isDense: true,
+                                      filled: effectiveReadOnly,
+                                      fillColor: effectiveReadOnly
+                                          ? Colors.grey.withValues(alpha: 0.08)
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                                if (!effectiveReadOnly) ...[
+                                  const SizedBox(width: 6),
+                                  IconButton(
+                                    tooltip: 'Remove number',
+                                    icon: const Icon(Icons.close_rounded, size: 18),
+                                    onPressed: () {
+                                      final removed = altPhoneControllers.removeAt(i);
+                                      setEditState(() {});
+                                      removed.dispose();
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
                   // Auto-Listed Documents Checklist for Selected Loan
                   if (isFinserve && selectedLoanType.isNotEmpty)
                     _buildLeadDocChecklistWidget(
@@ -13337,6 +13492,21 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                   customFields['leadSource'] = selectedLeadSource;
                   customFields['lead_source_type'] = selectedLeadSource;
 
+                  final altPhones = altPhoneControllers
+                      .map((c) => c.text.trim())
+                      .where((s) => s.isNotEmpty)
+                      .toList();
+                  if (altPhones.isNotEmpty) {
+                    customFields['alternateNumbers'] = altPhones;
+                    customFields['altPhone'] = altPhones.first;
+                  } else {
+                    customFields['alternateNumbers'] = null;
+                    customFields['altPhone'] = null;
+                    customFields['alternatePhone'] = null;
+                    customFields['Alternate Phone'] = null;
+                    customFields['Secondary Phone'] = null;
+                  }
+
                   if (selectedLeadSource == 'With CP') {
                     customFields['CP_Firm_Name'] = cpName;
                     customFields['channelPartnerName'] = cpName;
@@ -13392,6 +13562,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       cpPhoneController.dispose();
       cpCountryCodeController.dispose();
       refNameController.dispose();
+      for (final c in altPhoneControllers) {
+        c.dispose();
+      }
       for (final c in controllers.values) {
         c.dispose();
       }

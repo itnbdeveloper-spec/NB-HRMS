@@ -690,10 +690,18 @@ class _CrmDashboardView extends StatelessWidget {
                                 icon: const Icon(Icons.phone_in_talk_rounded, color: Color(0xFF16A34A), size: 18),
                                 tooltip: 'Call Lead',
                                 onPressed: () async {
+                                  CrmLead? matchingLead;
+                                  try {
+                                    matchingLead = await context
+                                        .read<CrmRepository>()
+                                        .getLeadById(item.leadId);
+                                  } catch (_) {}
+                                  if (!context.mounted) return;
                                   final dial = await showClickToCallDialDialog(
                                     context,
                                     phone: item.leadPhone ?? '',
                                     leadName: item.leadName,
+                                    phoneChoices: matchingLead?.allPhoneNumbers,
                                   );
                                   if (dial == null || !context.mounted) return;
                                   context.read<CrmRepository>().clickToCall(

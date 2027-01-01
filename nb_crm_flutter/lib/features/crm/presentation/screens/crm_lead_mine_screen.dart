@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
 import '../../../../core/router/app_back_button.dart';
+import '../../../../core/widgets/click_to_call_dial_dialog.dart';
 import '../../../../core/widgets/mobile_input_formatter.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
@@ -238,6 +239,37 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Copied $p'), duration: const Duration(seconds: 2)),
     );
+  }
+
+  Future<void> _initiateCall(CrmLead lead) async {
+    final dial = await showClickToCallDialDialog(
+      context,
+      phone: lead.phone,
+      leadName: lead.name.isNotEmpty ? lead.name : null,
+      countryCode: lead.customFields['countryCode']?.toString() ??
+          lead.customFields['CountryCode']?.toString() ??
+          lead.customFields['isd']?.toString(),
+      phoneChoices: lead.allPhoneNumbers,
+    );
+    if (dial == null || !mounted) return;
+    try {
+      final res = await context.read<CrmRepository>().clickToCall(
+            lead.id,
+            customerNumber: dial,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Initiated call to $dial'),
+          backgroundColor: const Color(0xFF16A34A),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Call failed: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   Future<void> _updateLeadStatus(CrmLead lead, CrmStatus nextStatus) async {
@@ -723,6 +755,9 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
     );
     final cpPhoneCtrl = TextEditingController(text: parsedCpPhone.nationalNumber);
     final refNameCtrl = TextEditingController(text: existingRefName);
+    final altPhoneCtrls = lead.alternatePhoneNumbers
+        .map((n) => TextEditingController(text: n))
+        .toList();
     bool saving = false;
 
     await showDialog<void>(
@@ -786,6 +821,64 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Alternative Numbers',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: saving
+                              ? null
+                              : () => setDlg(() {
+                                    altPhoneCtrls.add(TextEditingController());
+                                  }),
+                          icon: const Icon(Icons.add_call, size: 16),
+                          label: const Text('Add Number', style: TextStyle(fontSize: 12)),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        ),
+                      ],
+                    ),
+                    for (var i = 0; i < altPhoneCtrls.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: altPhoneCtrls[i],
+                                enabled: !saving,
+                                keyboardType: TextInputType.phone,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
+                                  LengthLimitingTextInputFormatter(18),
+                                ],
+                                decoration: InputDecoration(
+                                  hintText: 'Alternative number ${i + 1}',
+                                  prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: 'Remove number',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: saving
+                                  ? null
+                                  : () {
+                                      final removed = altPhoneCtrls.removeAt(i);
+                                      setDlg(() {});
+                                      removed.dispose();
+                                    },
+                            ),
+                          ],
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     NbDropdownButtonFormField<String>(
                       initialValue: selectedLeadSource,
@@ -1002,6 +1095,20 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                         customFields['source'] = selectedLeadSource;
                         customFields['leadSource'] = selectedLeadSource;
                         customFields['lead_source_type'] = selectedLeadSource;
+                        final altPhones = altPhoneCtrls
+                            .map((c) => c.text.trim())
+                            .where((s) => s.isNotEmpty)
+                            .toList();
+                        if (altPhones.isNotEmpty) {
+                          customFields['alternateNumbers'] = altPhones;
+                          customFields['altPhone'] = altPhones.first;
+                        } else {
+                          customFields['alternateNumbers'] = null;
+                          customFields['altPhone'] = null;
+                          customFields['alternatePhone'] = null;
+                          customFields['Alternate Phone'] = null;
+                          customFields['Secondary Phone'] = null;
+                        }
 
                         if (selectedLeadSource == 'With CP') {
                           customFields['CP_Firm_Name'] = cpName;
@@ -1074,6 +1181,9 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
       cpCcCtrl.dispose();
       cpPhoneCtrl.dispose();
       refNameCtrl.dispose();
+      for (final c in altPhoneCtrls) {
+        c.dispose();
+      }
     });
   }
 
@@ -2193,6 +2303,14 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
               ),
               if (!lead.isDeleted) ...[
                 IconButton(
+                  tooltip: 'Call Lead',
+                  icon: const Icon(Icons.phone_in_talk_rounded, size: 17, color: Color(0xFF16A34A)),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  onPressed: () => _initiateCall(lead),
+                ),
+                IconButton(
                   tooltip: 'Edit Lead & Source',
                   icon: Icon(Icons.edit_outlined, size: 17, color: textMuted),
                   visualDensity: VisualDensity.compact,
@@ -2401,6 +2519,12 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                   style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                 ),
                 if (!lead.isDeleted) ...[
+                  TextButton.icon(
+                    onPressed: () => _initiateCall(lead),
+                    icon: const Icon(Icons.phone_in_talk_rounded, size: 14, color: Color(0xFF16A34A)),
+                    label: const Text('Call', style: TextStyle(fontSize: 11, color: Color(0xFF16A34A))),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  ),
                   TextButton.icon(
                     onPressed: () => _showEditLeadDialog(lead),
                     icon: const Icon(Icons.edit_outlined, size: 14),

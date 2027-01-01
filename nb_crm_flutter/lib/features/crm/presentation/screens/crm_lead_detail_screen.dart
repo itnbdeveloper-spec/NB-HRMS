@@ -637,7 +637,7 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
 
   Widget _buildContactDetailsCard(CrmLead lead, bool isDark, Color cardBg, Color borderColor, Color textMuted) {
     final cf = lead.customFields;
-    final altPhone = cf['altPhone'] ?? cf['alternatePhone'] ?? cf['Alternate Phone'] ?? cf['Secondary Phone'];
+    final altPhones = lead.alternatePhoneNumbers;
     final email = cf['email'] ?? cf['Email'] ?? cf['emailId'];
     final city = cf['city'] ?? cf['City'];
     final state = cf['state'] ?? cf['State'];
@@ -655,8 +655,14 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
       children: [
         _buildInfoRow('Full Name', lead.name.isNotEmpty ? lead.name : 'N/A', isDark, textMuted),
         _buildInfoRow('Primary Phone', lead.phone, isDark, textMuted, canCopy: true),
-        if (altPhone != null)
-          _buildInfoRow('Alternate Phone', altPhone.toString(), isDark, textMuted, canCopy: true),
+        for (var i = 0; i < altPhones.length; i++)
+          _buildInfoRow(
+            altPhones.length == 1 ? 'Alternate Phone' : 'Alternate Phone ${i + 1}',
+            altPhones[i],
+            isDark,
+            textMuted,
+            canCopy: true,
+          ),
         if (email != null)
           _buildInfoRow('Email Address', email.toString(), isDark, textMuted, canCopy: true),
         if (company != null)
