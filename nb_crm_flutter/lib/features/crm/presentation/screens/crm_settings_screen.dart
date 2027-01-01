@@ -110,6 +110,9 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   bool _hubImportRejectDuplicates = true;
   final _hubImportCampaignController = TextEditingController(text: 'Visitor Desk');
   final _hubImportSourcePatternController = TextEditingController(text: 'CP-{channelPartnerName}');
+  List<CrmCampaign> _hubImportCampaigns = [];
+  bool _hubImportCampaignsLoading = false;
+  bool _hubImportCampaignsLoaded = false;
   List<CrmPaymentTermTemplate> _paymentTermTemplates = [];
   List<String> _bookingFormTncPage1 = List<String>.from(CrmSettings.defaultBookingFormTncPage1);
   List<String> _bookingFormTncPage2 = List<String>.from(CrmSettings.defaultBookingFormTncPage2);
@@ -159,6 +162,9 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     super.initState();
     _tabController = TabController(length: 7, vsync: this);
     CrmRepository.crmScopeNotifier.addListener(_onScopeUpdated);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadHubImportCampaigns();
+    });
   }
 
   void _onScopeUpdated() {
@@ -170,7 +176,10 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _kpiAnalysisCatalog = [];
       _activePresalesSection = null;
       _bankSubTab = 0;
+      _hubImportCampaignsLoaded = false;
+      _hubImportCampaigns = [];
       context.read<CrmSettingsBloc>().add(const CrmSettingsLoadRequested());
+      _loadHubImportCampaigns();
       setState(() {});
     }
   }
@@ -264,6 +273,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _hubImportRejectDuplicates = settings.hubImportRejectDuplicates;
       _hubImportCampaignController.text = settings.hubImportCampaignName;
       _hubImportSourcePatternController.text = settings.hubImportLeadSourcePattern;
+      _snapHubImportCampaignToExisting();
       _paymentTermTemplates = List<CrmPaymentTermTemplate>.from(settings.paymentTermTemplates);
       _bookingFormTncPage1 = List<String>.from(settings.bookingFormTncPage1);
       _bookingFormTncPage2 = List<String>.from(settings.bookingFormTncPage2);
@@ -3753,6 +3763,43 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     );
   }
 
+  Future<void> _loadHubImportCampaigns() async {
+    if (_hubImportCampaignsLoading) return;
+    setState(() => _hubImportCampaignsLoading = true);
+    try {
+      final campaigns = await context.read<CrmRepository>().getCampaigns(module: 'PRE_SALES');
+      if (!mounted) return;
+      final active = campaigns.where((c) => c.isActive && c.name.trim().isNotEmpty).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      setState(() {
+        _hubImportCampaigns = active;
+        _hubImportCampaignsLoaded = true;
+        _hubImportCampaignsLoading = false;
+      });
+      _snapHubImportCampaignToExisting();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _hubImportCampaignsLoading = false;
+        _hubImportCampaignsLoaded = true;
+      });
+    }
+  }
+
+  void _snapHubImportCampaignToExisting() {
+    final current = _hubImportCampaignController.text.trim();
+    if (current.isEmpty || _hubImportCampaigns.isEmpty) return;
+    for (final campaign in _hubImportCampaigns) {
+      if (campaign.name.trim().toLowerCase() == current.toLowerCase()) {
+        if (_hubImportCampaignController.text != campaign.name) {
+          _hubImportCampaignController.text = campaign.name;
+          if (mounted) setState(() {});
+        }
+        return;
+      }
+    }
+  }
+
   Widget _buildHubImportSection({
     required bool isDark,
     required Color cardBg,
@@ -3760,6 +3807,27 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     required Color textMuted,
     required Color primaryColor,
   }) {
+    if (!_hubImportCampaignsLoaded && !_hubImportCampaignsLoading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadHubImportCampaigns();
+      });
+    }
+
+    final campaignNames = _hubImportCampaigns.map((c) => c.name).toSet().toList();
+    final currentCampaign = _hubImportCampaignController.text.trim();
+    final selectedCampaign = currentCampaign.isEmpty
+        ? (campaignNames.contains('Visitor Desk')
+            ? 'Visitor Desk'
+            : (campaignNames.isNotEmpty ? campaignNames.first : null))
+        : currentCampaign;
+    final dropdownItems = <String>[
+      if (selectedCampaign != null &&
+          selectedCampaign.isNotEmpty &&
+          !campaignNames.contains(selectedCampaign))
+        selectedCampaign,
+      ...campaignNames,
+    ];
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -3804,17 +3872,50 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             ],
           ),
           const SizedBox(height: 18),
-          TextField(
-            controller: _hubImportCampaignController,
-            decoration: InputDecoration(
-              labelText: 'Hub import campaign',
-              hintText: 'Visitor Desk',
-              helperText: 'If this campaign does not exist, CRM creates it on the next Hub import.',
-              prefixIcon: const Icon(Icons.campaign_rounded),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          if (_hubImportCampaignsLoading && dropdownItems.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: LinearProgressIndicator(),
+            )
+          else
+            NbDropdownButtonFormField<String>(
+              key: ValueKey('hub-import-campaign-$selectedCampaign-${dropdownItems.length}'),
+              value: dropdownItems.contains(selectedCampaign) ? selectedCampaign : null,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'Hub import campaign',
+                helperText: 'Pick an existing Pre-Sales campaign. Hub-imported leads will appear in that campaign.',
+                prefixIcon: const Icon(Icons.campaign_rounded),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              items: dropdownItems
+                  .map(
+                    (name) => DropdownMenuItem<String>(
+                      value: name,
+                      child: Text(
+                        campaignNames.contains(name) ? name : '$name (not in current campaign list)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: dropdownItems.isEmpty
+                  ? null
+                  : (val) {
+                      if (val == null) return;
+                      setState(() {
+                        _hubImportCampaignController.text = val;
+                      });
+                    },
             ),
-            onChanged: (_) => setState(() {}),
-          ),
+          if (_hubImportCampaignsLoaded && campaignNames.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'No Pre-Sales campaigns found. Create a campaign first, then select it here.',
+                style: TextStyle(fontSize: 12.5, color: textMuted),
+              ),
+            ),
           const SizedBox(height: 14),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
