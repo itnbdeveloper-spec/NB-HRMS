@@ -127,14 +127,20 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen>
 
     // Privilege detection
     final roleName = authState.user?.role ?? '';
+    final compactRole = roleName.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '');
     final isPrivileged = [
       'ADMIN',
+      'SUPERADMIN',
+      'SYSTEMADMIN',
+      'SYSTEMADMINISTRATOR',
+      'ITADMIN',
       'HR',
-      'HR_MANAGER',
+      'HRMANAGER',
+      'HRADMIN',
       'HOI',
       'REGISTRAR',
       'VC',
-    ].contains(roleName.toUpperCase());
+    ].contains(compactRole);
     final sessionEmployeeId = authState.user?.employeeId;
     final targetEmployeeId = widget.employeeId ?? empId;
     final isAdminEditingEmployee =

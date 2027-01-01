@@ -12,7 +12,8 @@ function isAdminActor(req: Request): boolean {
     r === 'SUPERADMIN' ||
     r === 'SYSTEMADMIN' ||
     r === 'SYSTEMADMINISTRATOR' ||
-    r === 'ADMIN'
+    r === 'ADMIN' ||
+    r === 'ITADMIN'
   );
 }
 

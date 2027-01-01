@@ -246,6 +246,36 @@ export function requireOwnEmployeeOrPermission(
   };
 }
 
+export function compactRoleName(role?: string | null): string {
+  return String(role ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '');
+}
+
+/** Match stored role names like "Admin" / "System Administrator" against legacy codes. */
+export function roleMatchesAllowed(role: string | null | undefined, allowed: string[]): boolean {
+  const current = compactRoleName(role);
+  if (!current) return false;
+  const accepted = new Set<string>();
+  for (const item of allowed) {
+    const compact = compactRoleName(item);
+    if (!compact) continue;
+    accepted.add(compact);
+    if (compact === 'ADMIN') {
+      accepted.add('SUPERADMIN');
+      accepted.add('SYSTEMADMIN');
+      accepted.add('SYSTEMADMINISTRATOR');
+      accepted.add('ITADMIN');
+    }
+    if (compact === 'HR' || compact === 'HRMANAGER') {
+      accepted.add('HR');
+      accepted.add('HRMANAGER');
+      accepted.add('HRADMIN');
+    }
+  }
+  return accepted.has(current);
+}
+
 /**
  * Backward-compatible role guard — still used by existing personal-education routes.
  * Checks req.user.roleName (or req.user.role alias).
@@ -254,7 +284,7 @@ export function requireRole(allowed: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) return res.status(401).json(fail('Unauthenticated'));
     const role = req.user.roleName ?? req.user.role;
-    if (!role || !allowed.includes(role)) {
+    if (!roleMatchesAllowed(role, allowed)) {
       return res.status(403).json(fail('Forbidden'));
     }
     return next();

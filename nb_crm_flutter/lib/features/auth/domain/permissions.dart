@@ -1006,7 +1006,7 @@ class Permissions {
   }
 
   static bool canWriteProfileGeneral(PermissionMap? perms, [String? role]) {
-    if (isSuperAdmin(role) || isAdmin(role)) return true;
+    if (isSuperAdmin(role) || isAdmin(role) || isItAdmin(role)) return true;
     return hasPermission(perms, 'PERSONAL_INFO', 'WRITE') ||
         hasPermission(perms, 'PROFILE_GENERAL', 'WRITE');
   }
