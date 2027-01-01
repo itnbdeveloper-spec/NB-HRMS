@@ -43,6 +43,7 @@ import '../../features/admin/presentation/screens/admin_audit_stub_screen.dart';
 import '../../features/admin/presentation/screens/admin_login_logs_screen.dart';
 import '../../features/admin/presentation/bloc/admin_login_logs_bloc.dart';
 import '../../features/admin/presentation/screens/admin_notification_settings_screen.dart';
+import '../../features/admin/presentation/screens/admin_sms_settings_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/org/presentation/screens/institutes_screen.dart';
 import '../../features/org/presentation/screens/institute_detail_screen.dart';
@@ -1278,6 +1279,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/admin/configurations/notifications',
             builder: (context, state) => const AdminNotificationSettingsScreen(),
+          ),
+          GoRoute(
+            path: '/admin/configurations/sms',
+            builder: (context, state) => const AdminSmsSettingsScreen(),
           ),
           GoRoute(
             path: '/admin/storage',

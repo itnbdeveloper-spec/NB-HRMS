@@ -4,6 +4,19 @@ import nodemailer from 'nodemailer';
 
 export type SmsAlertLevel = 'OK' | 'WARNING' | 'CRITICAL' | 'EXHAUSTED';
 
+export const DEFAULT_SMS_VISITOR_CHECKIN_MESSAGE =
+  'Welcome to {{buildingName}}, {{visitorName}}! You are checked in at {{gateName}} to meet {{hostName}} ({{purpose}}). Pass No: {{passNumber}}. We wish you a pleasant visit with NB Since 1946.';
+
+export const DEFAULT_SMS_VISITOR_SCHEDULE_MESSAGE =
+  'Hi {{visitorName}}, your visit at {{buildingName}} with {{hostName}} is scheduled for {{scheduledTime}}. Express Entry Code: {{entryCode}}.';
+
+export interface CrmSmsSendOn {
+  visitorCheckIn: boolean;
+  visitorSchedule: boolean;
+  preSalesLead: boolean;
+  crmAutomation: boolean;
+}
+
 export interface CrmSmsConfig {
   enabled: boolean;
   provider: 'msg91';
@@ -14,6 +27,9 @@ export interface CrmSmsConfig {
   defaultTemplateId: string;
   entryCodeTemplateId: string;
   eventTemplates: Record<string, string>;
+  sendOn: CrmSmsSendOn;
+  visitorCheckInMessage: string;
+  visitorScheduleMessage: string;
   limit: number;
   used: number;
   remaining: number;
@@ -22,6 +38,48 @@ export interface CrmSmsConfig {
   alertThresholdPercent: number;
   alertEmails: string;
   lastAlertedTier: string;
+}
+
+export function defaultSmsSendOn(): CrmSmsSendOn {
+  return {
+    visitorCheckIn: true,
+    visitorSchedule: true,
+    preSalesLead: false,
+    crmAutomation: false,
+  };
+}
+
+export function parseSmsSendOn(raw?: string | null): CrmSmsSendOn {
+  const defaults = defaultSmsSendOn();
+  try {
+    const parsed = JSON.parse(raw || '{}');
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      visitorCheckIn: parsed.visitorCheckIn !== false,
+      visitorSchedule: parsed.visitorSchedule !== false,
+      preSalesLead: parsed.preSalesLead === true,
+      crmAutomation: parsed.crmAutomation === true,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function smsEventAllowed(event: string | undefined, sendOn: CrmSmsSendOn): boolean {
+  const e = String(event || 'MANUAL').toUpperCase();
+  if (e === 'TEST' || e === 'MANUAL' || e === 'MANUAL_DISPATCH') return true;
+  if (e === 'VISITOR_CHECK_IN') return sendOn.visitorCheckIn;
+  if (e === 'VISITOR_ENTRY_CODE' || e === 'VISITOR_SCHEDULE') return sendOn.visitorSchedule;
+  if (e === 'LEAD_CREATED') return sendOn.preSalesLead;
+  return sendOn.crmAutomation;
+}
+
+export function smsCrmEventAllowed(event: string | undefined, sendOn: CrmSmsSendOn): boolean {
+  const e = String(event || '').toUpperCase();
+  if (!e || e === 'TEST' || e === 'MANUAL' || e === 'MANUAL_DISPATCH') return false;
+  if (e === 'VISITOR_CHECK_IN' || e === 'VISITOR_ENTRY_CODE' || e === 'VISITOR_SCHEDULE') return false;
+  if (e === 'LEAD_CREATED') return sendOn.preSalesLead;
+  return sendOn.crmAutomation;
 }
 
 export interface CrmSmsUsageSummary {
@@ -122,6 +180,9 @@ export class SmsService {
     defaultTemplateId: string;
     entryCodeTemplateId: string;
     eventTemplates: Record<string, string>;
+    sendOn: CrmSmsSendOn;
+    visitorCheckInMessage: string;
+    visitorScheduleMessage: string;
     limit: number;
     used: number;
     alertThresholdPercent: number;
@@ -137,6 +198,9 @@ export class SmsService {
       `${p}msg91_default_template_id`,
       `${p}msg91_entry_code_template_id`,
       `${p}sms_event_templates`,
+      `${p}sms_send_on`,
+      `${p}sms_visitor_checkin_message`,
+      `${p}sms_visitor_schedule_message`,
       `${p}sms_limit`,
       `${p}sms_used_count`,
       `${p}sms_alert_threshold_percent`,
@@ -178,6 +242,9 @@ export class SmsService {
         ''
       ).trim(),
       eventTemplates,
+      sendOn: parseSmsSendOn(map[`${p}sms_send_on`]),
+      visitorCheckInMessage: (map[`${p}sms_visitor_checkin_message`] || DEFAULT_SMS_VISITOR_CHECKIN_MESSAGE).trim(),
+      visitorScheduleMessage: (map[`${p}sms_visitor_schedule_message`] || DEFAULT_SMS_VISITOR_SCHEDULE_MESSAGE).trim(),
       limit,
       used,
       alertThresholdPercent,
@@ -201,6 +268,9 @@ export class SmsService {
       defaultTemplateId: raw.defaultTemplateId,
       entryCodeTemplateId: raw.entryCodeTemplateId,
       eventTemplates: raw.eventTemplates,
+      sendOn: raw.sendOn,
+      visitorCheckInMessage: raw.visitorCheckInMessage,
+      visitorScheduleMessage: raw.visitorScheduleMessage,
       limit: raw.limit,
       used: raw.used,
       remaining,
@@ -245,6 +315,9 @@ export class SmsService {
       defaultTemplateId?: string;
       entryCodeTemplateId?: string;
       eventTemplates?: Record<string, string>;
+      sendOn?: Partial<CrmSmsSendOn>;
+      visitorCheckInMessage?: string;
+      visitorScheduleMessage?: string;
       limit?: number;
       used?: number;
       alertThresholdPercent?: number;
@@ -269,6 +342,24 @@ export class SmsService {
     }
     if (dto.eventTemplates !== undefined) {
       entries.push([`${p}sms_event_templates`, JSON.stringify(dto.eventTemplates)]);
+    }
+    if (dto.sendOn !== undefined) {
+      const current = parseSmsSendOn((await this.getSettingsMap([`${p}sms_send_on`]))[`${p}sms_send_on`]);
+      entries.push([
+        `${p}sms_send_on`,
+        JSON.stringify({
+          visitorCheckIn: dto.sendOn.visitorCheckIn ?? current.visitorCheckIn,
+          visitorSchedule: dto.sendOn.visitorSchedule ?? current.visitorSchedule,
+          preSalesLead: dto.sendOn.preSalesLead ?? current.preSalesLead,
+          crmAutomation: dto.sendOn.crmAutomation ?? current.crmAutomation,
+        }),
+      ]);
+    }
+    if (dto.visitorCheckInMessage !== undefined) {
+      entries.push([`${p}sms_visitor_checkin_message`, dto.visitorCheckInMessage.trim() || DEFAULT_SMS_VISITOR_CHECKIN_MESSAGE]);
+    }
+    if (dto.visitorScheduleMessage !== undefined) {
+      entries.push([`${p}sms_visitor_schedule_message`, dto.visitorScheduleMessage.trim() || DEFAULT_SMS_VISITOR_SCHEDULE_MESSAGE]);
     }
     if (dto.limit !== undefined && Number.isFinite(Number(dto.limit))) {
       entries.push([`${p}sms_limit`, String(Math.max(0, Math.trunc(Number(dto.limit))))]);
@@ -355,6 +446,10 @@ export class SmsService {
     }
 
     const cfg = await this.getRawConfig(scope);
+    if (!smsEventAllowed(event, cfg.sendOn)) {
+      await this.appendLog({ phone: mobile91 || params.phone, event, leadId: params.leadId, message: text, provider: 'stub', status: 'SKIPPED', error: `MSG91 is not enabled for ${event}` }, scope);
+      return { success: true, provider: 'stub', skipped: true };
+    }
     if (!cfg.enabled || !cfg.authKey) {
       console.info(`[SMS:stub] MSG91 not configured; would send ${event} to ${mobile91}: ${text.slice(0, 140)}`);
       await this.appendLog({ phone: mobile91, event, leadId: params.leadId, message: text, provider: 'stub', status: 'SKIPPED' }, scope);
@@ -363,7 +458,8 @@ export class SmsService {
 
     const resolvedTemplateId = (
       params.templateId ||
-      (event === 'VISITOR_ENTRY_CODE' ? cfg.entryCodeTemplateId : '') ||
+      (event === 'VISITOR_ENTRY_CODE' || event === 'VISITOR_SCHEDULE' ? cfg.entryCodeTemplateId : '') ||
+      (event === 'VISITOR_CHECK_IN' ? (cfg.eventTemplates.VISITOR_CHECK_IN || cfg.defaultTemplateId) : '') ||
       cfg.eventTemplates[event] ||
       cfg.defaultTemplateId ||
       ''

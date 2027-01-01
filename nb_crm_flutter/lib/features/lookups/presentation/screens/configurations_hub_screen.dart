@@ -121,6 +121,14 @@ class _ConfigurationsHubScreenState extends State<ConfigurationsHubScreen> {
           color: const Color(0xFF0f766e),
           onTap: () => context.go('/admin/configurations/notifications'),
         ),
+      if (Permissions.isAdmin(role) || Permissions.isItAdmin(role, authState.user?.username))
+        ConfigSquareItem(
+          icon: Icons.sms_outlined,
+          title: 'MSG91 SMS',
+          subtitle: 'When to send & message format',
+          color: const Color(0xFF0369a1),
+          onTap: () => context.go('/admin/configurations/sms'),
+        ),
     ].where((t) => _matches(q, [t.title, t.subtitle])).toList();
 
     return Scaffold(

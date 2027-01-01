@@ -729,7 +729,7 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
       children: [
         _buildInfoRow(
           'Current Telecaller',
-          lead.telecallerName ?? 'Waiting List (WL)',
+          lead.displayTelecallerName ?? 'Waiting List (WL)',
           isDark,
           textMuted,
           highlight: lead.telecallerName != null,

@@ -714,6 +714,8 @@ class VisitorMessageTemplates {
   final String whatsappCheckInTemplate;
   final bool whatsappScheduleEnabled;
   final String whatsappScheduleTemplate;
+  final String smsCheckInTemplate;
+  final String smsScheduleTemplate;
   final bool emailCheckInEnabled;
   final String emailCheckInSubject;
   final String emailCheckInBody;
@@ -726,6 +728,8 @@ class VisitorMessageTemplates {
     this.whatsappCheckInTemplate = defaultWhatsappCheckIn,
     this.whatsappScheduleEnabled = true,
     this.whatsappScheduleTemplate = defaultWhatsappSchedule,
+    this.smsCheckInTemplate = defaultSmsCheckIn,
+    this.smsScheduleTemplate = defaultSmsSchedule,
     this.emailCheckInEnabled = true,
     this.emailCheckInSubject = defaultEmailCheckInSubject,
     this.emailCheckInBody = defaultEmailCheckInBody,
@@ -746,6 +750,12 @@ class VisitorMessageTemplates {
       'Your Express Entry Code: *{{entryCode}}*\n'
       'At reception ({{gateName}}), scan the Self Check-IN QR and choose "I have a code".\n'
       'Note: Early check-in opens 1 hour before your scheduled time and remains valid for the rest of the day (IST).';
+
+  static const String defaultSmsCheckIn =
+      'Welcome to {{buildingName}}, {{visitorName}}! You are checked in at {{gateName}} to meet {{hostName}} ({{purpose}}). Pass No: {{passNumber}}. We wish you a pleasant visit with NB Since 1946.';
+
+  static const String defaultSmsSchedule =
+      'Hi {{visitorName}}, your visit at {{buildingName}} with {{hostName}} is scheduled for {{scheduledTime}}. Express Entry Code: {{entryCode}}.';
 
   static const String defaultEmailCheckInSubject =
       'Welcome to {{buildingName}} — Your Visitor Pass ({{passNumber}})';
@@ -788,6 +798,8 @@ class VisitorMessageTemplates {
       whatsappCheckInTemplate: strOr('whatsappCheckInTemplate', defaultWhatsappCheckIn),
       whatsappScheduleEnabled: json['whatsappScheduleEnabled'] ?? true,
       whatsappScheduleTemplate: strOr('whatsappScheduleTemplate', defaultWhatsappSchedule),
+      smsCheckInTemplate: strOr('smsCheckInTemplate', defaultSmsCheckIn),
+      smsScheduleTemplate: strOr('smsScheduleTemplate', defaultSmsSchedule),
       emailCheckInEnabled: json['emailCheckInEnabled'] ?? true,
       emailCheckInSubject: strOr('emailCheckInSubject', defaultEmailCheckInSubject),
       emailCheckInBody: strOr('emailCheckInBody', defaultEmailCheckInBody),
@@ -802,6 +814,8 @@ class VisitorMessageTemplates {
         'whatsappCheckInTemplate': whatsappCheckInTemplate,
         'whatsappScheduleEnabled': whatsappScheduleEnabled,
         'whatsappScheduleTemplate': whatsappScheduleTemplate,
+        'smsCheckInTemplate': smsCheckInTemplate,
+        'smsScheduleTemplate': smsScheduleTemplate,
         'emailCheckInEnabled': emailCheckInEnabled,
         'emailCheckInSubject': emailCheckInSubject,
         'emailCheckInBody': emailCheckInBody,

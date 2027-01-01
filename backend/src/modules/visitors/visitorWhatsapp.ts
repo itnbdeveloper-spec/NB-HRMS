@@ -1,7 +1,8 @@
 /**
- * Visitor entry-code WhatsApp sender.
+ * Visitor Desk messaging.
  *
- * Priority:
+ * MSG91 SMS is used when it is configured and the matching Visitor Desk event is
+ * enabled in CRM SMS settings. Otherwise:
  * 1. WhatsApp Cloud API when WHATSAPP_CLOUD_* env vars are set
  * 2. Existing CRM BotBiz WhatsApp (sendDirect) when configured
  * 3. Safe no-op logging stub (never throws; schedules still succeed)
@@ -112,35 +113,57 @@ class BotBizAdapterProvider implements VisitorWhatsAppProvider {
   }
 }
 
-class Msg91SmsProvider implements VisitorWhatsAppProvider {
-  async sendText(phone: string, message: string): Promise<VisitorWhatsAppSendResult> {
-    try {
-      const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
-      const res = await smsService.sendSms({
-        phone,
-        message,
-        event: 'VISITOR_ENTRY_CODE',
-      });
-      if (res.skipped) {
-        return { success: true, provider: 'sms', stubbed: true };
-      }
-      return {
-        success: res.success,
-        provider: 'sms',
-        messageId: res.requestId,
-        error: res.error,
-      };
-    } catch (e: any) {
-      return { success: false, provider: 'sms', error: e?.message || 'MSG91 SMS failed' };
+function visitorVarsToSms(vars?: VisitorMessageTemplateVars): Record<string, string> {
+  if (!vars) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(vars)) {
+    if (value == null) continue;
+    out[key] = String(value);
+  }
+  return out;
+}
+
+async function sendVisitorSms(
+  phone: string,
+  message: string,
+  event: 'VISITOR_CHECK_IN' | 'VISITOR_ENTRY_CODE',
+  vars?: VisitorMessageTemplateVars,
+): Promise<VisitorWhatsAppSendResult> {
+  try {
+    const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
+    const res = await smsService.sendSms({
+      phone,
+      message,
+      event,
+      variables: visitorVarsToSms(vars),
+    });
+    if (res.skipped) {
+      return { success: true, provider: 'sms', stubbed: true, error: res.error };
     }
+    return {
+      success: res.success,
+      provider: 'sms',
+      messageId: res.requestId,
+      error: res.error,
+    };
+  } catch (e: any) {
+    return { success: false, provider: 'sms', error: e?.message || 'MSG91 SMS failed' };
+  }
+}
+
+async function shouldSendVisitorSms(event: 'VISITOR_CHECK_IN' | 'VISITOR_ENTRY_CODE'): Promise<boolean> {
+  if (testProviderActive) return false;
+  try {
+    const { smsService, smsEventAllowed } = require('../crm/sms.service') as typeof import('../crm/sms.service');
+    const cfg = await smsService.getRawConfig();
+    if (!cfg.enabled || !cfg.authKey) return false;
+    return smsEventAllowed(event, cfg.sendOn);
+  } catch {
+    return false;
   }
 }
 
 function resolveProvider(): VisitorWhatsAppProvider {
-  if ((process.env.MSG91_AUTH_KEY || '').trim()) {
-    return new Msg91SmsProvider();
-  }
-
   const token = (process.env.WHATSAPP_CLOUD_TOKEN || '').trim();
   const phoneId = (process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID || '').trim();
   const version = (process.env.WHATSAPP_CLOUD_API_VERSION || 'v21.0').trim();
@@ -167,14 +190,6 @@ function resolveProvider(): VisitorWhatsAppProvider {
   // For environments with no CRM WhatsApp at all, wrap with stub fallback.
   return {
     async sendText(phone, message) {
-      // Check DB-configured MSG91 SMS first
-      try {
-        const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
-        if (await smsService.isConfigured()) {
-          return new Msg91SmsProvider().sendText(phone, message);
-        }
-      } catch (_) {}
-
       const botbiz = new BotBizAdapterProvider();
       const result = await botbiz.sendText(phone, message);
       if (result.success && !result.stubbed) return result;
@@ -198,6 +213,7 @@ function resolveProvider(): VisitorWhatsAppProvider {
 }
 
 let cached: VisitorWhatsAppProvider | null = null;
+let testProviderActive = false;
 
 export function getVisitorWhatsAppProvider(): VisitorWhatsAppProvider {
   if (!cached) cached = resolveProvider();
@@ -213,6 +229,7 @@ import {
 /** Test helper */
 export function _setVisitorWhatsAppProviderForTests(provider: VisitorWhatsAppProvider | null) {
   cached = provider;
+  testProviderActive = provider != null;
 }
 
 export async function sendVisitorEntryCodeWhatsApp(opts: {
@@ -222,7 +239,9 @@ export async function sendVisitorEntryCodeWhatsApp(opts: {
   expectedAt: Date;
   buildingName?: string | null;
   templateOverride?: string | null;
+  smsTemplateOverride?: string | null;
   vars?: VisitorMessageTemplateVars;
+  sendWhatsApp?: boolean;
 }): Promise<VisitorWhatsAppSendResult> {
   const { formatInKolkata } = require('./visitorSchedule') as typeof import('./visitorSchedule');
   const when = formatInKolkata(opts.expectedAt);
@@ -234,6 +253,21 @@ export async function sendVisitorEntryCodeWhatsApp(opts: {
     scheduledTime: when,
     ...(opts.vars || {}),
   };
+
+  if (await shouldSendVisitorSms('VISITOR_ENTRY_CODE')) {
+    const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
+    const cfg = await smsService.getRawConfig();
+    const template =
+      (opts.smsTemplateOverride && opts.smsTemplateOverride.trim()) ||
+      cfg.visitorScheduleMessage;
+    const message = renderVisitorTemplate(template, vars);
+    return sendVisitorSms(opts.phone, message, 'VISITOR_ENTRY_CODE', vars);
+  }
+
+  if (opts.sendWhatsApp === false) {
+    return { success: true, provider: 'stub', stubbed: true };
+  }
+
   const template =
     opts.templateOverride && opts.templateOverride.trim().length > 0
       ? opts.templateOverride
@@ -246,8 +280,24 @@ export async function sendVisitorEntryCodeWhatsApp(opts: {
 export async function sendVisitorCheckInWelcomeWhatsApp(opts: {
   phone: string;
   templateOverride?: string | null;
+  smsTemplateOverride?: string | null;
   vars: VisitorMessageTemplateVars;
+  sendWhatsApp?: boolean;
 }): Promise<VisitorWhatsAppSendResult> {
+  if (await shouldSendVisitorSms('VISITOR_CHECK_IN')) {
+    const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
+    const cfg = await smsService.getRawConfig();
+    const template =
+      (opts.smsTemplateOverride && opts.smsTemplateOverride.trim()) ||
+      cfg.visitorCheckInMessage;
+    const message = renderVisitorTemplate(template, opts.vars);
+    return sendVisitorSms(opts.phone, message, 'VISITOR_CHECK_IN', opts.vars);
+  }
+
+  if (opts.sendWhatsApp === false) {
+    return { success: true, provider: 'stub', stubbed: true };
+  }
+
   const template =
     opts.templateOverride && opts.templateOverride.trim().length > 0
       ? opts.templateOverride

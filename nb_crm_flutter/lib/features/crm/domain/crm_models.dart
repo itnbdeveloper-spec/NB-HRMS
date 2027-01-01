@@ -500,13 +500,19 @@ class CrmLead {
     return (s != null && s.isNotEmpty) ? s : null;
   }
 
-  String get allocatedAgentName {
+  String? get displayTelecallerName {
     if (telecallerName != null && telecallerName!.trim().isNotEmpty) {
-      return telecallerName!;
+      return telecallerName!.trim();
     }
     if (assignedToName != null && assignedToName!.trim().isNotEmpty) {
-      return assignedToName!;
+      return assignedToName!.trim();
     }
+    return null;
+  }
+
+  String get allocatedAgentName {
+    final name = displayTelecallerName;
+    if (name != null && name.isNotEmpty) return name;
     return isWaitingList ? 'Waiting List (WL)' : 'Unassigned';
   }
 

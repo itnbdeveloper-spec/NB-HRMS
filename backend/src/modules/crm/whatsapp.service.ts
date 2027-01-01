@@ -1,5 +1,4 @@
 import { prisma, isIsolatedTenantContext } from '../../config/prisma';
-import { smsService } from './sms.service';
 import {
   BotBizApiClient,
   BotbizTemplate,
@@ -1213,8 +1212,7 @@ export class WhatsappService {
       return { success: false, error: errMsg };
     }
 
-    const smsReady = await smsService.isConfigured(scope);
-    if (!raw.enabled && !smsReady && raw.provider !== 'msg91') {
+    if (!raw.enabled) {
       await this.addLog({
         phone: normalizedPhone,
         event: params.event || 'MANUAL',
@@ -1247,35 +1245,6 @@ export class WhatsappService {
       };
     }
     this.recentDispatches.set(dedupKey, now);
-
-    // Prefer MSG91 SMS text messaging when configured (replaces WhatsApp for greetings & all CRM messages)
-    if (smsReady || raw.provider === 'msg91') {
-      const smsRes = await smsService.sendSms({
-        phone: normalizedPhone,
-        message: messageText,
-        event: params.event || 'MANUAL',
-        leadId: params.leadId,
-        variables: params.variables,
-        scope,
-      });
-      await this.addLog({
-        phone: normalizedPhone,
-        event: params.event || 'MANUAL',
-        leadId: params.leadId,
-        message: messageText,
-        messageType: 'TEXT',
-        waMessageId: smsRes.requestId,
-        status: smsRes.success ? 'SENT' : 'FAILED',
-        error: smsRes.error,
-      }, scope);
-      return {
-        success: smsRes.success,
-        data: smsRes,
-        error: smsRes.error,
-        skipped: smsRes.skipped,
-        message: smsRes.success ? 'Text message sent via MSG91 SMS' : smsRes.error,
-      };
-    }
 
     this.botbizClient.updateCredentials(
       raw.apiKey,
@@ -1671,8 +1640,7 @@ export class WhatsappService {
       const scope = context?.scope || (lead as any)?.scope || 'NB_DEVELOPER';
       const isFinserve = scope === 'NB_FINSERVE';
       const raw = await this.getRawConfig(scope);
-      const smsReady = await smsService.isConfigured(scope);
-      if (!raw.enabled && !smsReady && raw.provider !== 'msg91') {
+      if (!raw.enabled) {
         return { success: false, skipped: true, error: 'Messaging automation is disabled' };
       }
 

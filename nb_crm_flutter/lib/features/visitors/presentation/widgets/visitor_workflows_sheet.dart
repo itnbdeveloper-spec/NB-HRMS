@@ -79,6 +79,8 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
   bool _emailScheduleEnabled = true;
   final _waCheckInCtrl = TextEditingController(text: VisitorMessageTemplates.defaultWhatsappCheckIn);
   final _waScheduleCtrl = TextEditingController(text: VisitorMessageTemplates.defaultWhatsappSchedule);
+  final _smsCheckInCtrl = TextEditingController(text: VisitorMessageTemplates.defaultSmsCheckIn);
+  final _smsScheduleCtrl = TextEditingController(text: VisitorMessageTemplates.defaultSmsSchedule);
   final _emailCheckInSubjCtrl = TextEditingController(text: VisitorMessageTemplates.defaultEmailCheckInSubject);
   final _emailCheckInBodyCtrl = TextEditingController(text: VisitorMessageTemplates.defaultEmailCheckInBody);
   final _emailScheduleSubjCtrl = TextEditingController(text: VisitorMessageTemplates.defaultEmailScheduleSubject);
@@ -105,6 +107,8 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
   void dispose() {
     _waCheckInCtrl.dispose();
     _waScheduleCtrl.dispose();
+    _smsCheckInCtrl.dispose();
+    _smsScheduleCtrl.dispose();
     _emailCheckInSubjCtrl.dispose();
     _emailCheckInBodyCtrl.dispose();
     _emailScheduleSubjCtrl.dispose();
@@ -124,6 +128,8 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
         _emailScheduleEnabled = t.emailScheduleEnabled;
         _waCheckInCtrl.text = t.whatsappCheckInTemplate;
         _waScheduleCtrl.text = t.whatsappScheduleTemplate;
+        _smsCheckInCtrl.text = t.smsCheckInTemplate;
+        _smsScheduleCtrl.text = t.smsScheduleTemplate;
         _emailCheckInSubjCtrl.text = t.emailCheckInSubject;
         _emailCheckInBodyCtrl.text = t.emailCheckInBody;
         _emailScheduleSubjCtrl.text = t.emailScheduleSubject;
@@ -160,6 +166,12 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
         whatsappScheduleTemplate: _waScheduleCtrl.text.trim().isEmpty
             ? VisitorMessageTemplates.defaultWhatsappSchedule
             : _waScheduleCtrl.text.trim(),
+        smsCheckInTemplate: _smsCheckInCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultSmsCheckIn
+            : _smsCheckInCtrl.text.trim(),
+        smsScheduleTemplate: _smsScheduleCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultSmsSchedule
+            : _smsScheduleCtrl.text.trim(),
         emailCheckInEnabled: _emailCheckInEnabled,
         emailCheckInSubject: _emailCheckInSubjCtrl.text.trim().isEmpty
             ? VisitorMessageTemplates.defaultEmailCheckInSubject
@@ -601,6 +613,8 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
               ),
               tplField('Check-In WhatsApp Message', _waCheckInCtrl, maxLines: 4),
               const SizedBox(height: 10),
+              tplField('Check-In MSG91 SMS Message', _smsCheckInCtrl, maxLines: 4),
+              const SizedBox(height: 10),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
@@ -644,6 +658,8 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
                 onChanged: (v) => setState(() => _waScheduleEnabled = v),
               ),
               tplField('Scheduled Visit WhatsApp Message', _waScheduleCtrl, maxLines: 4),
+              const SizedBox(height: 10),
+              tplField('Scheduled Visit MSG91 SMS Message', _smsScheduleCtrl, maxLines: 4),
               const SizedBox(height: 10),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,

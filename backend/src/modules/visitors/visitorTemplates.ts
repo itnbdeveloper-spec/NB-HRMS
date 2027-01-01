@@ -8,6 +8,8 @@ export interface VisitorMessageTemplates {
   whatsappCheckInTemplate: string;
   whatsappScheduleEnabled: boolean;
   whatsappScheduleTemplate: string;
+  smsCheckInTemplate: string;
+  smsScheduleTemplate: string;
   emailCheckInEnabled: boolean;
   emailCheckInSubject: string;
   emailCheckInBody: string;
@@ -67,6 +69,10 @@ export const DEFAULT_VISITOR_MESSAGE_TEMPLATES: VisitorMessageTemplates = {
     'Your Express Entry Code: *{{entryCode}}*\n' +
     'At reception ({{gateName}}), scan the Self Check-IN QR and choose "I have a code".\n' +
     'Note: Early check-in opens 1 hour before your scheduled time and remains valid for the rest of the day (IST).',
+  smsCheckInTemplate:
+    'Welcome to {{buildingName}}, {{visitorName}}! You are checked in at {{gateName}} to meet {{hostName}} ({{purpose}}). Pass No: {{passNumber}}. We wish you a pleasant visit with NB Since 1946.',
+  smsScheduleTemplate:
+    'Hi {{visitorName}}, your visit at {{buildingName}} with {{hostName}} is scheduled for {{scheduledTime}}. Express Entry Code: {{entryCode}}.',
   emailCheckInEnabled: true,
   emailCheckInSubject: 'Welcome to {{buildingName}} — Your Visitor Pass ({{passNumber}})',
   emailCheckInBody:
@@ -100,6 +106,14 @@ export function normalizeVisitorMessageTemplates(raw: unknown): VisitorMessageTe
     whatsappScheduleTemplate: strOr(
       src.whatsappScheduleTemplate,
       DEFAULT_VISITOR_MESSAGE_TEMPLATES.whatsappScheduleTemplate,
+    ),
+    smsCheckInTemplate: strOr(
+      src.smsCheckInTemplate,
+      DEFAULT_VISITOR_MESSAGE_TEMPLATES.smsCheckInTemplate,
+    ),
+    smsScheduleTemplate: strOr(
+      src.smsScheduleTemplate,
+      DEFAULT_VISITOR_MESSAGE_TEMPLATES.smsScheduleTemplate,
     ),
     emailCheckInEnabled: boolOr(
       src.emailCheckInEnabled,

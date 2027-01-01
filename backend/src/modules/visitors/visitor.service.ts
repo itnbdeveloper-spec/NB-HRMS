@@ -5,6 +5,7 @@ import { emitErpUpdate } from '../collaboration/socket';
 import { hubApiService } from '../hub/hub.service';
 import { visitorTypesForProfiles, type HubAdminProfile } from '../hub/hub-admins.service';
 import { crmService } from '../crm/crm.service';
+import { telecallerIdForDirectSalesAssign } from '../crm/directSalesTelecaller';
 import { checkRateLimit } from '../push/rateLimit';
 import {
   endOfKolkataDay,
@@ -341,6 +342,7 @@ export const visitorService = {
             name: params.customerName.trim(),
             status: 'NOT_STARTED',
             assignedToId: emp.id,
+            telecallerId: emp.id,
             leadSource: 'Channel Partner',
             hubPartnerId: cpId,
             channelPartnerName: cpName,
@@ -420,6 +422,7 @@ export const visitorService = {
         where: { id: existing.id },
         data: {
           assignedToId: existing.assignedToId ?? emp.id,
+          telecallerId: telecallerIdForDirectSalesAssign(existing.telecallerId, existing.assignedToId ?? emp.id),
           ...(shouldAssignCpDirectly
             ? {
                 hubPartnerId: cpId,
@@ -467,6 +470,7 @@ export const visitorService = {
         name: params.customerName.trim(),
         status: 'NOT_STARTED',
         assignedToId: emp.id,
+        telecallerId: emp.id,
         leadSource,
         hubPartnerId: cpId,
         channelPartnerName: cpName,
@@ -585,6 +589,7 @@ export const visitorService = {
         name: params.customerName.trim(),
         status: 'NOT_STARTED',
         assignedToId: emp.id,
+        telecallerId: emp.id,
         leadSource: 'Visitor CP',
         hubPartnerId: null,
         channelPartnerName: params.cpName,
@@ -772,6 +777,7 @@ export const visitorService = {
         where: { id: existing.id },
         data: {
           assignedToId: nextAssignedId,
+          telecallerId: telecallerIdForDirectSalesAssign(existing.telecallerId, nextAssignedId),
           status: 'SITE_VISIT_DONE',
           visitedAt: now,
           scheduledVisitAt: existing.scheduledVisitAt || now,
@@ -814,6 +820,7 @@ export const visitorService = {
         scheduledVisitAt: now,
         visitedAt: now,
         assignedToId: selectedAssignedId,
+        telecallerId: selectedAssignedId,
         leadSource: 'Walk IN',
         createdById: params.receptionistId || null,
         customFields: {
@@ -1287,12 +1294,15 @@ export const visitorService = {
       const { building, globalTpl, vars } = await this.resolveCommsContext(row);
       const tasks: Promise<unknown>[] = [];
 
-      if (building?.whatsappEnabled !== false && globalTpl.whatsappCheckInEnabled && row?.phoneNumber) {
+      if (row?.phoneNumber) {
+        const sendWhatsApp = building?.whatsappEnabled !== false && globalTpl.whatsappCheckInEnabled;
         tasks.push(
           sendVisitorCheckInWelcomeWhatsApp({
             phone: row.phoneNumber,
             templateOverride: building?.checkInWhatsappTemplate || globalTpl.whatsappCheckInTemplate,
+            smsTemplateOverride: globalTpl.smsCheckInTemplate,
             vars,
+            sendWhatsApp,
           }).catch(() => {}),
         );
       }
@@ -1319,7 +1329,8 @@ export const visitorService = {
     const { building, globalTpl, vars } = await this.resolveCommsContext(row);
 
     let result: any = { success: false, skipped: true };
-    if (building?.whatsappEnabled !== false && globalTpl.whatsappScheduleEnabled) {
+    const sendWhatsApp = building?.whatsappEnabled !== false && globalTpl.whatsappScheduleEnabled;
+    if (row?.phoneNumber) {
       result = await sendVisitorEntryCodeWhatsApp({
         phone: row.phoneNumber,
         visitorName: row.visitorName,
@@ -1327,7 +1338,9 @@ export const visitorService = {
         expectedAt: new Date(row.expectedAt),
         buildingName: vars.buildingName,
         templateOverride: building?.scheduleWhatsappTemplate || globalTpl.whatsappScheduleTemplate,
+        smsTemplateOverride: globalTpl.smsScheduleTemplate,
         vars,
+        sendWhatsApp,
       });
     }
 
@@ -2554,7 +2567,11 @@ export const visitorService = {
   async updateConfig(subOrganization: string | undefined, data: any) {
     const patch: any = { ...data };
     if (data?.messageTemplates && typeof data.messageTemplates === 'object') {
-      patch.messageTemplates = normalizeVisitorMessageTemplates(data.messageTemplates);
+      const existing = await this.getConfig(subOrganization);
+      patch.messageTemplates = normalizeVisitorMessageTemplates({
+        ...existing.messageTemplates,
+        ...data.messageTemplates,
+      });
     }
     if (Array.isArray(data?.visitorWorkflows)) {
       const normalized = data.visitorWorkflows
@@ -2592,12 +2609,22 @@ export const visitorService = {
       update: patch,
     });
     const visitorWorkflows = await this.getVisitorWorkflows(subOrganization);
+    const messageTemplates = normalizeVisitorMessageTemplates(saved?.messageTemplates);
+    if (data?.messageTemplates && typeof data.messageTemplates === 'object') {
+      try {
+        const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
+        await smsService.updateConfig({
+          visitorCheckInMessage: messageTemplates.smsCheckInTemplate,
+          visitorScheduleMessage: messageTemplates.smsScheduleTemplate,
+        });
+      } catch (_) {}
+    }
     try {
       emitErpUpdate('visitors', 'workflows', 'updated');
     } catch (_) {}
     return {
       ...saved,
-      messageTemplates: normalizeVisitorMessageTemplates(saved?.messageTemplates),
+      messageTemplates,
       visitorWorkflows,
     };
   },

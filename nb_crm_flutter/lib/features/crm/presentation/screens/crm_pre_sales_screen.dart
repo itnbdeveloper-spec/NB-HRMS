@@ -2331,7 +2331,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                       ),
                                     ),
                                   ),
-                              (lead.telecallerName != null && lead.telecallerName!.isNotEmpty)
+                              (lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty)
                                   ? InkWell(
                                       borderRadius: BorderRadius.circular(6),
                                       onTap: (isAdmin || (canAlterLead && canTransfer && userEmployeeId != null && userEmployeeId == lead.telecallerId))
@@ -2350,7 +2350,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                             const Icon(Icons.headset_mic_rounded, size: 12, color: Color(0xFF16A34A)),
                                             const SizedBox(width: 4),
                                             Text(
-                                              lead.telecallerName!,
+                                              lead.displayTelecallerName!,
                                               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF16A34A)),
                                             ),
                                             if (isAdmin || (canTransfer && userEmployeeId != null && userEmployeeId == lead.telecallerId)) ...[
@@ -3117,12 +3117,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
                                 decoration: BoxDecoration(
-                                  color: (lead.telecallerName != null && lead.telecallerName!.isNotEmpty)
+                                  color: (lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty)
                                       ? const Color(0xFF16A34A).withValues(alpha: 0.1)
                                       : const Color(0xFFD97706).withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                    color: (lead.telecallerName != null && lead.telecallerName!.isNotEmpty)
+                                    color: (lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty)
                                         ? const Color(0xFF16A34A).withValues(alpha: 0.3)
                                         : const Color(0xFFD97706).withValues(alpha: 0.3),
                                   ),
@@ -3148,24 +3148,24 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                       ),
                                     ),
                                     Icon(
-                                      (lead.telecallerName != null && lead.telecallerName!.isNotEmpty)
+                                      (lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty)
                                           ? Icons.headset_mic_rounded
                                           : Icons.hourglass_top_rounded,
                                       size: 12,
-                                      color: (lead.telecallerName != null && lead.telecallerName!.isNotEmpty)
+                                      color: (lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty)
                                           ? const Color(0xFF16A34A)
                                           : const Color(0xFFD97706),
                                     ),
                                     const SizedBox(width: 4),
                                     Expanded(
                                       child: Text(
-                                        (lead.telecallerName != null && lead.telecallerName!.isNotEmpty)
-                                            ? lead.telecallerName!
+                                        (lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty)
+                                            ? lead.displayTelecallerName!
                                             : 'Waiting List (WL)',
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,
-                                          color: (lead.telecallerName != null && lead.telecallerName!.isNotEmpty)
+                                          color: (lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty)
                                               ? const Color(0xFF16A34A)
                                               : const Color(0xFFD97706),
                                         ),
@@ -12815,7 +12815,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Telecaller: ${lead.telecallerName ?? "Unallocated"}   •   Sales Rep: ${lead.assignedToName ?? "Unassigned"}',
+                                'Telecaller: ${lead.displayTelecallerName ?? "Unallocated"}   •   Sales Rep: ${lead.assignedToName ?? "Unassigned"}',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -14567,7 +14567,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                           children: [
                             _leadInfoKeyValue('Source', lead.leadSource ?? '—'),
                             _leadInfoKeyValue('Campaign', lead.campaignName ?? '—'),
-                            _leadInfoKeyValue('Telecaller', lead.telecallerName ?? 'Unallocated'),
+                            _leadInfoKeyValue('Telecaller', lead.displayTelecallerName ?? 'Unallocated'),
                             _leadInfoKeyValue('Sales', lead.assignedToName ?? '—'),
                             _leadInfoKeyValue('Created', _fmtLeadTs(lead.createdAt)),
                             _leadInfoKeyValue('Updated', _fmtLeadTs(lead.updatedAt)),

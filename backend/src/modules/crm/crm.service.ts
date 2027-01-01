@@ -37,6 +37,9 @@ import { whatsappService } from './whatsapp.service';
 import { hubApiService } from '../hub/hub.service';
 import { telephonyService } from './telephony.service';
 import { notifyNewOrAllocatedLead, notifyLeadsBatch } from './crmLeadNotify';
+import { telecallerIdForDirectSalesAssign } from './directSalesTelecaller';
+
+let directSalesTelecallerBackfillDone = false;
 import { sendFinserveClientOtpEmail } from '../../utils/mailer';
 import { effectiveCompanyAdminRoleName, isAdminRole, isItAdminRole, isSuperAdminRole } from '../auth/permissions-map';
 import { deriveDayInOut } from '../attendance/dayPunch.rules';
@@ -1785,6 +1788,22 @@ export const crmService = {
     }
   },
 
+  async backfillDirectSalesTelecallers() {
+    if (directSalesTelecallerBackfillDone) return;
+    directSalesTelecallerBackfillDone = true;
+    try {
+      await prisma.$executeRaw`
+        UPDATE crm_leads
+        SET telecaller_id = assigned_to_id
+        WHERE telecaller_id IS NULL
+          AND assigned_to_id IS NOT NULL
+          AND is_deleted = false
+      `;
+    } catch (_) {
+      directSalesTelecallerBackfillDone = false;
+    }
+  },
+
   async getLeads(query: {
     projectId?: string;
     campaignId?: string;
@@ -1816,6 +1835,7 @@ export const crmService = {
     const rawLimit = Number(query.limit);
     const limit = Math.min(5000, Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 2000);
     const skip = (page - 1) * limit;
+    await this.backfillDirectSalesTelecallers();
 
     const where: any = {
       isDeleted: false,
@@ -2496,7 +2516,7 @@ export const crmService = {
         referenceType: finalRefType,
         referenceName: finalRefName,
         assignedToId: dto.assignedToId || null,
-        telecallerId: allocatedTelecallerId || null,
+        telecallerId: telecallerIdForDirectSalesAssign(allocatedTelecallerId, dto.assignedToId),
         createdById,
       },
       include: {
@@ -4835,6 +4855,9 @@ export const crmService = {
         ...(targetStatus ? { status: targetStatus } : {}),
         ...(nextCustomFields ? { customFields: nextCustomFields } : {}),
         ...(safeAssignedToId !== undefined && { assignedToId: safeAssignedToId }),
+        ...(safeAssignedToId && !existing.telecallerId
+          ? { telecallerId: telecallerIdForDirectSalesAssign(existing.telecallerId, safeAssignedToId) }
+          : {}),
         ...(dto.notInterestedReason !== undefined && { notInterestedReason: dto.notInterestedReason }),
         ...(dto.notInterestedRemark !== undefined && { notInterestedRemark: dto.notInterestedRemark }),
         ...(dto.scheduledVisitAt !== undefined && { scheduledVisitAt: dto.scheduledVisitAt ? new Date(dto.scheduledVisitAt) : null }),
@@ -4846,6 +4869,9 @@ export const crmService = {
       },
       include: {
         assignedTo: {
+          include: { generalInfo: { select: { fullName: true } } },
+        },
+        telecaller: {
           include: { generalInfo: { select: { fullName: true } } },
         },
         followUps: {
@@ -6002,6 +6028,10 @@ export const crmService = {
           visitedAt: now,
           scheduledVisitAt: existing.scheduledVisitAt || now,
           assignedToId: shouldReassignOwner ? emp.id : (existing.assignedToId ?? emp.id),
+          telecallerId: telecallerIdForDirectSalesAssign(
+            existing.telecallerId,
+            shouldReassignOwner ? emp.id : (existing.assignedToId ?? emp.id),
+          ),
           customFields: {
             ...custom,
             siteVisitCount: currentVisitNumber,
@@ -6086,6 +6116,7 @@ export const crmService = {
         scheduledVisitAt: now,
         visitedAt: now,
         assignedToId: emp.id,
+        telecallerId: emp.id,
         leadSource: dto.leadSource || 'Walk IN',
         channelPartnerName: dto.channelPartnerName,
         hubPartnerId: dto.hubPartnerId || null,

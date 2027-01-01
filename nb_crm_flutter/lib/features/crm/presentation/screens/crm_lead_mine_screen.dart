@@ -2119,21 +2119,21 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                lead.telecallerName != null && lead.telecallerName!.isNotEmpty
+                lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty
                     ? Icons.headset_mic_rounded
                     : Icons.hourglass_top_rounded,
                 size: 13,
-                color: lead.telecallerName != null && lead.telecallerName!.isNotEmpty
+                color: lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty
                     ? const Color(0xFF16A34A)
                     : const Color(0xFFD97706),
               ),
               const SizedBox(width: 4),
               Text(
-                lead.telecallerName ?? 'Waiting List (WL)',
+                lead.displayTelecallerName ?? 'Waiting List (WL)',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: lead.telecallerName != null && lead.telecallerName!.isNotEmpty
+                  color: lead.displayTelecallerName != null && lead.displayTelecallerName!.isNotEmpty
                       ? const Color(0xFF16A34A)
                       : const Color(0xFFD97706),
                 ),
