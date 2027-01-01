@@ -107,6 +107,9 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   ];
   int? _siteVisitDeskEmployeeId;
   int? _cpLeadsViewerEmployeeId;
+  bool _hubImportRejectDuplicates = true;
+  final _hubImportCampaignController = TextEditingController(text: 'Visitor Desk');
+  final _hubImportSourcePatternController = TextEditingController(text: 'CP-{channelPartnerName}');
   List<CrmPaymentTermTemplate> _paymentTermTemplates = [];
   List<String> _bookingFormTncPage1 = List<String>.from(CrmSettings.defaultBookingFormTncPage1);
   List<String> _bookingFormTncPage2 = List<String>.from(CrmSettings.defaultBookingFormTncPage2);
@@ -188,6 +191,8 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     _maxWorkloadController.dispose();
     _untouchedTimeoutController.dispose();
     _idleTimeoutController.dispose();
+    _hubImportCampaignController.dispose();
+    _hubImportSourcePatternController.dispose();
     _quotationGeneralRemarksController.dispose();
     for (final c in _kpiDefCtrls.values) {
       c.dispose();
@@ -256,6 +261,9 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _referenceTypes = List<String>.from(settings.referenceTypes);
       _siteVisitDeskEmployeeId = settings.siteVisitDeskEmployeeId;
       _cpLeadsViewerEmployeeId = settings.cpLeadsViewerEmployeeId;
+      _hubImportRejectDuplicates = settings.hubImportRejectDuplicates;
+      _hubImportCampaignController.text = settings.hubImportCampaignName;
+      _hubImportSourcePatternController.text = settings.hubImportLeadSourcePattern;
       _paymentTermTemplates = List<CrmPaymentTermTemplate>.from(settings.paymentTermTemplates);
       _bookingFormTncPage1 = List<String>.from(settings.bookingFormTncPage1);
       _bookingFormTncPage2 = List<String>.from(settings.bookingFormTncPage2);
@@ -2342,6 +2350,14 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
               textMuted: textMuted,
               primaryColor: primaryColor,
             )
+          else if (sectionId == 'hub_import')
+            _buildHubImportSection(
+              isDark: isDark,
+              cardBg: cardBg,
+              borderColor: borderColor,
+              textMuted: textMuted,
+              primaryColor: primaryColor,
+            )
           else if (sectionId == 'payment_terms')
             _buildPaymentTermsSection(
               isDark: isDark,
@@ -2648,6 +2664,24 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
           _cpLeadsViewerEmployeeId != null ? 'Viewer Assigned' : 'Open (no restriction)',
         ],
         previews: [cpViewerRep],
+      ),
+      _PresalesCategoryMeta(
+        id: 'hub_import',
+        title: 'NB Hub Lead Import',
+        subtitle: 'Campaign, duplicate policy, and source pattern for Channel Partner client leads imported from NB Hub',
+        icon: Icons.cloud_upload_rounded,
+        color: const Color(0xFF0369A1),
+        badges: [
+          _hubImportCampaignController.text.trim().isEmpty
+              ? 'Visitor Desk'
+              : _hubImportCampaignController.text.trim(),
+          _hubImportRejectDuplicates ? 'Reject duplicates' : 'Allow duplicates if requested',
+        ],
+        previews: [
+          _hubImportSourcePatternController.text.trim().isEmpty
+              ? 'CP-{channelPartnerName}'
+              : _hubImportSourcePatternController.text.trim(),
+        ],
       ),
       _PresalesCategoryMeta(
         id: 'payment_terms',
@@ -3713,6 +3747,101 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                 _cpLeadsViewerEmployeeId = val;
               });
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHubImportSection({
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textMuted,
+    required Color primaryColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0369A1).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.cloud_upload_rounded, color: Color(0xFF0369A1), size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'NB Hub Lead Import',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'These settings control Channel Partner client leads imported from NB Hub. CRM is the source of truth even if Hub sends a campaign or source.',
+                      style: TextStyle(fontSize: 13, color: textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          TextField(
+            controller: _hubImportCampaignController,
+            decoration: InputDecoration(
+              labelText: 'Hub import campaign',
+              hintText: 'Visitor Desk',
+              helperText: 'If this campaign does not exist, CRM creates it on the next Hub import.',
+              prefixIcon: const Icon(Icons.campaign_rounded),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 14),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Reject duplicate Hub mobiles'),
+            subtitle: Text(
+              'When on, Hub imports cannot create a second lead for the same 10-digit mobile.',
+              style: TextStyle(fontSize: 12.5, color: textMuted),
+            ),
+            value: _hubImportRejectDuplicates,
+            activeThumbColor: primaryColor,
+            onChanged: (val) {
+              setState(() {
+                _hubImportRejectDuplicates = val;
+              });
+            },
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _hubImportSourcePatternController,
+            decoration: InputDecoration(
+              labelText: 'Hub lead source pattern',
+              hintText: 'CP-{channelPartnerName}',
+              helperText: 'Use {channelPartnerName} for the matched CP firm name. Example result: CP-Apex Realty',
+              prefixIcon: const Icon(Icons.source_rounded),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onChanged: (_) => setState(() {}),
           ),
         ],
       ),
@@ -5467,6 +5596,13 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         'reference_types': jsonEncode(_referenceTypes),
         'site_visit_desk_employee_id': _siteVisitDeskEmployeeId?.toString() ?? '',
         'cp_leads_viewer_employee_id': _cpLeadsViewerEmployeeId?.toString() ?? '',
+        'hub_import_campaign_name': _hubImportCampaignController.text.trim().isEmpty
+            ? 'Visitor Desk'
+            : _hubImportCampaignController.text.trim(),
+        'hub_import_reject_duplicates': _hubImportRejectDuplicates.toString(),
+        'hub_import_lead_source_pattern': _hubImportSourcePatternController.text.trim().isEmpty
+            ? 'CP-{channelPartnerName}'
+            : _hubImportSourcePatternController.text.trim(),
         'payment_term_templates': jsonEncode(_paymentTermTemplates.map((t) => t.toJson()).toList()),
         'booking_form_tnc_page1': jsonEncode(_bookingFormTncPage1),
         'booking_form_tnc_page2': jsonEncode(_bookingFormTncPage2),

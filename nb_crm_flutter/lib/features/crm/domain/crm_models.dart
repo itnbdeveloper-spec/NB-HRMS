@@ -848,6 +848,8 @@ class CrmFollowUp {
   final int? minutesUntil;
   final int? assignedToId;
   final String? assignedToName;
+  final int? leadAssignedToId;
+  final int? leadTelecallerId;
   final DateTime createdAt;
 
   const CrmFollowUp({
@@ -863,15 +865,29 @@ class CrmFollowUp {
     this.minutesUntil,
     this.assignedToId,
     this.assignedToName,
+    this.leadAssignedToId,
+    this.leadTelecallerId,
     required this.createdAt,
   });
+
+  bool isOwnedBy(int? employeeId) {
+    if (employeeId == null || employeeId <= 0) return false;
+    return assignedToId == employeeId ||
+        leadAssignedToId == employeeId ||
+        leadTelecallerId == employeeId;
+  }
 
   factory CrmFollowUp.fromJson(Map<String, dynamic> json) {
     String? name;
     String? phone;
+    int? leadAssignedToId;
+    int? leadTelecallerId;
     if (json['lead'] is Map) {
-      name = (json['lead'] as Map)['name']?.toString();
-      phone = (json['lead'] as Map)['phone']?.toString();
+      final lead = json['lead'] as Map;
+      name = lead['name']?.toString();
+      phone = lead['phone']?.toString();
+      leadAssignedToId = (lead['assignedToId'] as num?)?.toInt();
+      leadTelecallerId = (lead['telecallerId'] as num?)?.toInt();
     }
 
     String? assignedName;
@@ -892,6 +908,8 @@ class CrmFollowUp {
       minutesUntil: (json['minutesUntil'] as num?)?.toInt(),
       assignedToId: (json['assignedToId'] as num?)?.toInt(),
       assignedToName: assignedName,
+      leadAssignedToId: leadAssignedToId,
+      leadTelecallerId: leadTelecallerId,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
     );
   }
@@ -1191,6 +1209,12 @@ class CrmSettings {
   final int? siteVisitDeskEmployeeId;
   /// When set, Channel Partner (CP) leads are visible only to this employee + admins
   final int? cpLeadsViewerEmployeeId;
+  /// PRE_SALES campaign that Hub-imported CP client leads land in
+  final String hubImportCampaignName;
+  /// When true, Hub imports reject an existing 10-digit mobile
+  final bool hubImportRejectDuplicates;
+  /// Lead source pattern for Hub-imported CP leads, e.g. CP-{channelPartnerName}
+  final String hubImportLeadSourcePattern;
 
   // KPI Management Toggles
   final bool kpiShowActiveLeads;
@@ -1378,6 +1402,9 @@ class CrmSettings {
     ],
     this.siteVisitDeskEmployeeId,
     this.cpLeadsViewerEmployeeId,
+    this.hubImportCampaignName = 'Visitor Desk',
+    this.hubImportRejectDuplicates = true,
+    this.hubImportLeadSourcePattern = 'CP-{channelPartnerName}',
     this.kpiShowActiveLeads = true,
     this.kpiShowTodayFollowups = true,
     this.kpiShowInterestedDeals = true,
@@ -1551,6 +1578,25 @@ class CrmSettings {
       ]),
       siteVisitDeskEmployeeId: int.tryParse(json['site_visit_desk_employee_id']?.toString() ?? ''),
       cpLeadsViewerEmployeeId: int.tryParse(json['cp_leads_viewer_employee_id']?.toString() ?? ''),
+      hubImportCampaignName: () {
+        final raw = (json['hub_import_campaign_name'] ?? json['hubImportCampaignName'] ?? 'Visitor Desk')
+            .toString()
+            .trim();
+        return raw.isEmpty ? 'Visitor Desk' : raw;
+      }(),
+      hubImportRejectDuplicates: () {
+        final raw = json['hub_import_reject_duplicates'] ?? json['hubImportRejectDuplicates'] ?? 'true';
+        if (raw == false) return false;
+        return raw.toString().toLowerCase() != 'false';
+      }(),
+      hubImportLeadSourcePattern: () {
+        final raw = (json['hub_import_lead_source_pattern'] ??
+                json['hubImportLeadSourcePattern'] ??
+                'CP-{channelPartnerName}')
+            .toString()
+            .trim();
+        return raw.isEmpty ? 'CP-{channelPartnerName}' : raw;
+      }(),
       kpiShowActiveLeads: json['kpi_show_active_leads']?.toString() != 'false',
       kpiShowTodayFollowups: json['kpi_show_today_followups']?.toString() != 'false',
       kpiShowInterestedDeals: json['kpi_show_interested_deals']?.toString() != 'false',

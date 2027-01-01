@@ -5,6 +5,7 @@ import multer from 'multer';
 import { requirePermission, type PermissionAction } from '../../middleware/rbac';
 import { hubController } from './hub.controller';
 import { hubApiService } from './hub.service';
+import { HubLeadImportError, hubLeadImportService } from './hub-lead-import.service';
 
 export const hubRouter = Router();
 
@@ -476,6 +477,64 @@ hubBridgeRouter.patch('/partners/:id/assign', async (req: Request, res: Response
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message || 'Failed to update partner assignment' });
   }
+});
+
+function sendHubLeadImportError(res: Response, err: any, fallback: string) {
+  const status = err instanceof HubLeadImportError ? err.status : 400;
+  return res.status(status).json({ success: false, message: err?.message || fallback });
+}
+
+async function createHubImportedLead(req: Request, res: Response, partnerIdFromPath?: string) {
+  try {
+    const body = { ...(req.body || {}) };
+    if (partnerIdFromPath) {
+      const existingId = String(body.hubPartnerId || body.hub_partner_id || body.partnerId || body.partner_id || '').trim();
+      if (existingId && existingId !== partnerIdFromPath) {
+        return res.status(400).json({ success: false, message: 'partnerId does not match hubPartnerId' });
+      }
+      body.hubPartnerId = partnerIdFromPath;
+      body.partnerId = partnerIdFromPath;
+      body.hub_partner_id = partnerIdFromPath;
+    }
+    const data = await hubLeadImportService.createHubLead(body);
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return sendHubLeadImportError(res, err, 'Failed to create Hub lead');
+  }
+}
+
+/** Hub app: create one CRM lead from an NB Hub Channel Partner client import. */
+hubBridgeRouter.post('/leads', async (req: Request, res: Response) => {
+  return createHubImportedLead(req, res);
+});
+
+hubBridgeRouter.post('/leads/create', async (req: Request, res: Response) => {
+  return createHubImportedLead(req, res);
+});
+
+hubBridgeRouter.post('/leads/bulk', async (req: Request, res: Response) => {
+  try {
+    const leads = Array.isArray(req.body?.leads) ? req.body.leads : null;
+    if (!leads) {
+      return res.status(400).json({ success: false, message: 'leads array is required' });
+    }
+    const data = await hubLeadImportService.createHubLeadsBulk(leads);
+    const allFailed = data.created.length === 0 && data.failed.length > 0;
+    return res.status(allFailed ? data.failed[0].status : 200).json({
+      success: data.failed.length === 0,
+      data,
+    });
+  } catch (err: any) {
+    return sendHubLeadImportError(res, err, 'Failed to create Hub leads');
+  }
+});
+
+hubBridgeRouter.post('/partners/:partnerId/leads', async (req: Request, res: Response) => {
+  const partnerId = String(req.params.partnerId || '').trim();
+  if (!partnerId) {
+    return res.status(400).json({ success: false, message: 'partnerId is required' });
+  }
+  return createHubImportedLead(req, res, partnerId);
 });
 
 /** Hub app: update a CRM lead's status (syncs directly with NB CRM). */

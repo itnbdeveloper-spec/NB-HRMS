@@ -45,8 +45,12 @@ export class HubApiService {
     return this.baseUrl;
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<HubApiResponse<T>> {
-    const url = `${this.baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  private async requestOnce<T>(
+    baseUrl: string,
+    endpoint: string,
+    options: RequestInit = {},
+  ): Promise<HubApiResponse<T>> {
+    const url = `${baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
 
@@ -74,10 +78,37 @@ export class HubApiService {
       if (err.name === 'AbortError') {
         throw new Error(`NB Hub API timed out after ${this.timeoutMs / 1000}s on ${endpoint}`);
       }
-      console.error(`[HubApiService Error] Failed on ${endpoint}:`, err.message || err);
       throw err;
     } finally {
       clearTimeout(timeout);
+    }
+  }
+
+  private isHubNetworkError(err: any): boolean {
+    const text = `${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`;
+    return /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|fetch failed|timed out|could not be resolved|getaddrinfo|network/i.test(
+      text,
+    );
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<HubApiResponse<T>> {
+    const fallbackBase = 'https://crm.nbsince1946.com/hub-api/api';
+    try {
+      return await this.requestOnce<T>(this.baseUrl, endpoint, options);
+    } catch (err: any) {
+      if (this.baseUrl !== fallbackBase && this.isHubNetworkError(err)) {
+        console.warn(
+          `[HubApiService] ${this.baseUrl} unreachable (${err.message || err}); retrying ${fallbackBase}${endpoint}`,
+        );
+        try {
+          return await this.requestOnce<T>(fallbackBase, endpoint, options);
+        } catch (fallbackErr: any) {
+          console.error(`[HubApiService Error] Failed on ${endpoint}:`, fallbackErr.message || fallbackErr);
+          throw fallbackErr;
+        }
+      }
+      console.error(`[HubApiService Error] Failed on ${endpoint}:`, err.message || err);
+      throw err;
     }
   }
 
@@ -105,6 +136,20 @@ export class HubApiService {
       method: 'GET',
     });
     return (res.data || []).map((p) => this.normalizePartnerResponse(p));
+  }
+
+  /**
+   * Fetch one onboarding partner by Hub id.
+   */
+  async getPartnerById(id: string): Promise<HubPartner | null> {
+    const pid = String(id || '').trim();
+    if (!pid) return null;
+    try {
+      const all = await this.getAllPartners();
+      return all.find((p) => String(p.id) === pid) || null;
+    } catch {
+      return null;
+    }
   }
 
   /**

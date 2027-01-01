@@ -113,6 +113,9 @@ export async function notifyNewOrAllocatedLead(opts: {
     const recipients = [...recipientIds];
     if (!recipients.length) return;
 
+    const ownerEmployeeIds =
+      allocated && opts.telecallerEmployeeId != null ? [Number(opts.telecallerEmployeeId)] : [];
+
     // Inbox keeps name/campaign context; OS lock screen stays generic (no phone/PII).
     await notifyUsers({
       userIds: recipients,
@@ -127,6 +130,7 @@ export async function notifyNewOrAllocatedLead(opts: {
         ? `1 lead assigned to you${campaign ? ` · Campaign: ${campaign}` : ''} · ${reasonLabel(opts.reason)}`
         : `New lead received${campaign ? ` · Campaign: ${campaign}` : ''} · Waiting List`,
       id: opts.leadId,
+      ownerEmployeeIds,
     });
     emitCrmUpdate({ leadId: opts.leadId, reason: opts.reason, scope: opts.scope });
   } catch (err) {
@@ -218,6 +222,7 @@ export async function notifyLeadsBatch(
         socket: true,
         push: true,
         id: `crm-batch-${opts.reason}:${empId}:${ts}`,
+        ownerEmployeeIds: [empId],
       });
     }
 

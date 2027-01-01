@@ -27,6 +27,8 @@ export type NotifyUsersInput = {
   skipPermissionFilter?: boolean;
   /** Override catalog key for channel toggles. */
   catalogKey?: string | null;
+  /** CRM lead owners. Their follow-up / new-lead banners stay until they tap close. */
+  ownerEmployeeIds?: number[] | null;
 };
 
 /**
@@ -100,6 +102,12 @@ export async function notifyUsers(input: NotifyUsersInput): Promise<{ recipients
     }
   }
 
+  const ownerEmployeeIds = [...new Set(
+    (input.ownerEmployeeIds || [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id) && id > 0),
+  )];
+
   const livePayload = {
     kind,
     title,
@@ -107,6 +115,7 @@ export async function notifyUsers(input: NotifyUsersInput): Promise<{ recipients
     path,
     senderId: input.senderId ?? undefined,
     id: input.id,
+    ...(ownerEmployeeIds.length ? { ownerEmployeeIds } : {}),
   };
 
   if (socket) {

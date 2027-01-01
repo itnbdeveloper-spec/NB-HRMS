@@ -107,6 +107,7 @@ export async function runFollowUpReminders() {
           id: `fu-rem:${fu.id}`,
           catalogKey: 'crm_lead',
           skipPermissionFilter: true,
+          ownerEmployeeIds: empIds,
         }).catch(() => {});
       }
 

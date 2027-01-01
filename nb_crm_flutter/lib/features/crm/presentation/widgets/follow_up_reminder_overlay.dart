@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
@@ -23,6 +24,7 @@ class _FollowUpReminderOverlayState extends State<FollowUpReminderOverlay> {
   List<CrmFollowUp> _due = const [];
   final Set<String> _dismissedIds = <String>{};
   final Set<String> _busyIds = <String>{};
+  final Map<String, Timer> _adminAutoDismissTimers = <String, Timer>{};
   bool _fetching = false;
 
   @override
@@ -36,8 +38,43 @@ class _FollowUpReminderOverlayState extends State<FollowUpReminderOverlay> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    for (final timer in _adminAutoDismissTimers.values) {
+      timer.cancel();
+    }
+    _adminAutoDismissTimers.clear();
     CrmRepository.leadMutationNotifier.removeListener(_onMutation);
     super.dispose();
+  }
+
+  bool _viewerIsAdmin() {
+    final user = context.read<AuthBloc>().state.user;
+    if (user == null) return false;
+    final role = user.role.toUpperCase();
+    return Permissions.isAdmin(user.role) ||
+        Permissions.isItAdmin(user.role, user.username) ||
+        user.companyAdminGranted ||
+        role.contains('DIRECTOR');
+  }
+
+  bool _isLeadOwner(CrmFollowUp fu) {
+    return fu.isOwnedBy(context.read<AuthBloc>().state.user?.employeeId);
+  }
+
+  void _scheduleAdminAutoDismiss(List<CrmFollowUp> due) {
+    final liveIds = due.map((f) => f.id).toSet();
+    final stale = _adminAutoDismissTimers.keys.where((id) => !liveIds.contains(id)).toList();
+    for (final id in stale) {
+      _adminAutoDismissTimers.remove(id)?.cancel();
+    }
+    if (!_viewerIsAdmin()) return;
+    for (final fu in due) {
+      if (_isLeadOwner(fu) || _adminAutoDismissTimers.containsKey(fu.id)) continue;
+      _adminAutoDismissTimers[fu.id] = Timer(const Duration(seconds: 6), () {
+        _adminAutoDismissTimers.remove(fu.id);
+        if (!mounted) return;
+        _dismiss(fu);
+      });
+    }
   }
 
   void _onMutation() {
@@ -53,9 +90,11 @@ class _FollowUpReminderOverlayState extends State<FollowUpReminderOverlay> {
       final repo = context.read<CrmRepository>();
       final list = await repo.getDueFollowUpReminders();
       if (!mounted) return;
+      final due = list.where((f) => !_dismissedIds.contains(f.id)).toList();
       setState(() {
-        _due = list.where((f) => !_dismissedIds.contains(f.id)).toList();
+        _due = due;
       });
+      _scheduleAdminAutoDismiss(due);
     } catch (_) {
       // Quietly ignore transient network or RBAC errors for non-CRM users.
     } finally {
@@ -68,6 +107,7 @@ class _FollowUpReminderOverlayState extends State<FollowUpReminderOverlay> {
     try {
       await context.read<CrmRepository>().snoozeFollowUp(fu.id, minutes: minutes);
       if (!mounted) return;
+      _adminAutoDismissTimers.remove(fu.id)?.cancel();
       setState(() {
         _due = _due.where((x) => x.id != fu.id).toList();
       });
@@ -93,6 +133,7 @@ class _FollowUpReminderOverlayState extends State<FollowUpReminderOverlay> {
     try {
       await context.read<CrmRepository>().completeFollowUp(fu.id);
       if (!mounted) return;
+      _adminAutoDismissTimers.remove(fu.id)?.cancel();
       setState(() {
         _due = _due.where((x) => x.id != fu.id).toList();
       });
@@ -114,6 +155,7 @@ class _FollowUpReminderOverlayState extends State<FollowUpReminderOverlay> {
   }
 
   void _dismiss(CrmFollowUp fu) {
+    _adminAutoDismissTimers.remove(fu.id)?.cancel();
     setState(() {
       _dismissedIds.add(fu.id);
       _due = _due.where((x) => x.id != fu.id).toList();

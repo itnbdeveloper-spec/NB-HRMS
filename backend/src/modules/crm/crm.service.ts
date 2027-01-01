@@ -5749,6 +5749,7 @@ export const crmService = {
             channelPartnerName: true,
             leadSource: true,
             assignedToId: true,
+            telecallerId: true,
           },
         },
       },
@@ -6566,6 +6567,12 @@ export const crmService = {
       site_visit_desk_employee_id: '',
       /** When set: Channel Partner leads are visible to this employee + admins only */
       cp_leads_viewer_employee_id: '',
+      /** Destination PRE_SALES campaign for leads imported from NB Hub */
+      hub_import_campaign_name: 'Visitor Desk',
+      /** When true, Hub imports reject an existing 10-digit mobile */
+      hub_import_reject_duplicates: 'true',
+      /** Lead source written on Hub-imported CP leads. {channelPartnerName} and {name} are replaced. */
+      hub_import_lead_source_pattern: 'CP-{channelPartnerName}',
       kpi_show_active_leads: 'true',
       kpi_show_today_followups: 'true',
       kpi_show_interested_deals: 'true',
@@ -6719,6 +6726,16 @@ export const crmService = {
       mergeKpiAnalysisCatalog(map.kpi_analysis_catalog),
     );
 
+    if (!map.hub_import_campaign_name && map.hubImportCampaignName) {
+      map.hub_import_campaign_name = map.hubImportCampaignName;
+    }
+    if (!map.hub_import_reject_duplicates && map.hubImportRejectDuplicates) {
+      map.hub_import_reject_duplicates = map.hubImportRejectDuplicates;
+    }
+    if (!map.hub_import_lead_source_pattern && map.hubImportLeadSourcePattern) {
+      map.hub_import_lead_source_pattern = map.hubImportLeadSourcePattern;
+    }
+
     return map;
   },
 
@@ -6747,6 +6764,18 @@ export const crmService = {
     }
     if (hasNine) {
       await telephonyService.saveNineanceCredentials(nineDto, updatedBy, scope);
+    }
+
+    const hubImportAliases: Record<string, string> = {
+      hubImportCampaignName: 'hub_import_campaign_name',
+      hubImportRejectDuplicates: 'hub_import_reject_duplicates',
+      hubImportLeadSourcePattern: 'hub_import_lead_source_pattern',
+    };
+    for (const [alias, canonical] of Object.entries(hubImportAliases)) {
+      if ((dto as any)[alias] !== undefined && (dto as any)[canonical] === undefined) {
+        (dto as any)[canonical] = (dto as any)[alias];
+      }
+      delete (dto as any)[alias];
     }
 
     const entries = Object.entries(dto);
@@ -7705,6 +7734,7 @@ export const crmService = {
                 id: `crm-rebalance:${receiverId}:${Date.now()}`,
                 catalogKey: 'crm_lead',
                 skipPermissionFilter: true,
+                ownerEmployeeIds: [receiverId],
               });
             })
             .catch(() => {});

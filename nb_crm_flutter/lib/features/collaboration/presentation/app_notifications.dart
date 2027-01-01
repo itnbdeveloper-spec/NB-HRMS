@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/services/app_sounds.dart';
 import '../../../core/services/app_push_notifier.dart';
+import '../../auth/domain/auth_user.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/collab_socket.dart';
 import 'meet_helpers.dart';
@@ -60,6 +61,7 @@ class AppNotice {
     this.channelId,
     this.code,
     this.read = false,
+    this.ownerEmployeeIds = const [],
   });
 
   final String id;
@@ -71,6 +73,7 @@ class AppNotice {
   final String? channelId;
   final String? code;
   final bool read;
+  final List<int> ownerEmployeeIds;
 
   AppNotice copyWith({bool? read}) => AppNotice(
         id: id,
@@ -82,6 +85,7 @@ class AppNotice {
         channelId: channelId,
         code: code,
         read: read ?? this.read,
+        ownerEmployeeIds: ownerEmployeeIds,
       );
 
   Map<String, dynamic> toJson() => {
@@ -94,6 +98,7 @@ class AppNotice {
         'channelId': channelId,
         'code': code,
         'read': read,
+        'ownerEmployeeIds': ownerEmployeeIds,
       };
 
   factory AppNotice.fromJson(Map<String, dynamic> json) {
@@ -107,8 +112,32 @@ class AppNotice {
       channelId: json['channelId']?.toString(),
       code: json['code']?.toString(),
       read: json['read'] == true,
+      ownerEmployeeIds: parseOwnerEmployeeIds(json['ownerEmployeeIds']),
     );
   }
+}
+
+List<int> parseOwnerEmployeeIds(dynamic raw) {
+  if (raw is! List) return const [];
+  return raw
+      .map((e) => e is int ? e : int.tryParse('$e'))
+      .whereType<int>()
+      .where((id) => id > 0)
+      .toList();
+}
+
+bool isCrmLeadOwnerNotice(AppNotice notice, AuthUser? user) {
+  final me = user?.employeeId;
+  if (me == null || me <= 0) return false;
+  return notice.ownerEmployeeIds.contains(me);
+}
+
+bool shouldKeepCrmPopupUntilClosed(AppNotice notice, AuthUser? user) {
+  final kind = notice.kind.toLowerCase();
+  final isCrmPopup = kind == 'crm_lead' || kind == 'crm_followup_reminder';
+  if (!isCrmPopup) return false;
+  // The person whose lead it is must close the box. Admins auto-dismiss other people's leads.
+  return isCrmLeadOwnerNotice(notice, user);
 }
 
 class AppNotificationsState {
@@ -320,6 +349,16 @@ class AppNotifications extends Notifier<AppNotificationsState> {
   void showInAppBanner(AppNotice notice) {
     _bannerTimer?.cancel();
     _set(_latest.copyWith(bannerNotice: notice));
+    _scheduleBannerDismiss(notice);
+  }
+
+  void _scheduleBannerDismiss(AppNotice notice) {
+    _bannerTimer?.cancel();
+    final user = ref.read(authNotifierProvider).user;
+    if (shouldKeepCrmPopupUntilClosed(notice, user)) {
+      _bannerTimer = null;
+      return;
+    }
     _bannerTimer = Timer(const Duration(milliseconds: 5500), () {
       dismissBanner();
     });
@@ -356,6 +395,7 @@ class AppNotifications extends Notifier<AppNotificationsState> {
       path: data['path']?.toString(),
       channelId: data['channelId']?.toString(),
       code: data['code']?.toString(),
+      ownerEmployeeIds: parseOwnerEmployeeIds(data['ownerEmployeeIds']),
     );
 
     final showBanner = kind != 'voice_call' && kind != 'meet_call';
@@ -368,10 +408,7 @@ class AppNotifications extends Notifier<AppNotificationsState> {
     unawaited(_persist());
 
     if (showBanner) {
-      _bannerTimer?.cancel();
-      _bannerTimer = Timer(const Duration(milliseconds: 5500), () {
-        dismissBanner();
-      });
+      _scheduleBannerDismiss(notice);
       unawaited(AppSounds.playNotify());
       unawaited(
         AppPushNotifier.show(

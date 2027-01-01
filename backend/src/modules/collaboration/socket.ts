@@ -361,6 +361,7 @@ export function emitPushNotify(
     code?: string;
     path?: string;
     id?: string;
+    ownerEmployeeIds?: number[];
   },
 ) {
   const io = ioRef;
