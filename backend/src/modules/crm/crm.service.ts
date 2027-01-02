@@ -3170,6 +3170,87 @@ export const crmService = {
     );
   },
 
+  _excelIsStatusHeader(lowerHeader: string): boolean {
+    const h = String(lowerHeader || '').toLowerCase().trim();
+    return (
+      h === 'status' ||
+      h === 'lead status' ||
+      h === 'lead_status' ||
+      h === 'call status' ||
+      h === 'stage' ||
+      h === 'disposition'
+    );
+  },
+
+  _excelMapStatus(rawStatus: string, rawReason?: string): CrmLeadStatus {
+    const normalize = (s?: string) =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const tryMatch = (val: string): CrmLeadStatus | null => {
+      if (!val || val === 'blank' || val === 'new' || val === 'fresh' || val === 'not started') {
+        return null;
+      }
+      if (val.includes('book') || val === 'won' || val.includes('closed won') || val.includes('deal closed') || val === 'sold') {
+        return CrmLeadStatus.BOOKING_CONFIRMED;
+      }
+      if (val.includes('not interested') || val === 'ni' || val === 'negative' || val === 'lost' || val === 'dropped' || val === 'dead' || val === 'junk') {
+        return CrmLeadStatus.NOT_INTERESTED;
+      }
+      if (val.includes('site visit done') || val.includes('visit done') || val === 'visited' || val === 'sv done') {
+        return CrmLeadStatus.SITE_VISIT_DONE;
+      }
+      if (val.includes('scheduled visit') || val.includes('visit scheduled') || val.includes('schedule visit') || val.includes('revisit') || val.includes('re visit')) {
+        return CrmLeadStatus.SCHEDULED_VISIT;
+      }
+      if (val.includes('proposal') || val.includes('quotation') || val.includes('quote sent')) {
+        return CrmLeadStatus.PROPOSAL_SENT;
+      }
+      if (val === 'cnr' || val.includes('call not received') || val.includes('no answer') || val.includes('not reachable') || val.includes('ringing')) {
+        return CrmLeadStatus.CNR;
+      }
+      if (val.includes('follow up') || val.includes('followup') || val.includes('callback') || val.includes('call back')) {
+        return CrmLeadStatus.FOLLOW_UP;
+      }
+      if (val === 'interested' || val === 'positive' || val === 'hot') {
+        return CrmLeadStatus.INTERESTED;
+      }
+      if (val === 'average' || val === 'warm') {
+        return CrmLeadStatus.FOLLOW_UP;
+      }
+      if (val === 'assigned' || val === 'allocated') {
+        return CrmLeadStatus.ASSIGNED;
+      }
+      if (val === 'rejected' || val === 'reject' || val === 'cancelled' || val === 'canceled') {
+        return CrmLeadStatus.REJECTED;
+      }
+      return null;
+    };
+
+    // Prefer explicit specific status from Reason (e.g. "Follow-up Required", "Not Interested", "Site Visit Done")
+    const reasonNorm = normalize(rawReason);
+    const reasonMatch = tryMatch(reasonNorm);
+    if (reasonMatch) return reasonMatch;
+
+    const statusNorm = normalize(rawStatus);
+    const statusMatch = tryMatch(statusNorm);
+    if (statusMatch) return statusMatch;
+
+    return CrmLeadStatus.NOT_STARTED;
+  },
+
+  _excelMapProspect(rawVal: string): 'HOT' | 'WARM' | 'COLD' | null {
+    const v = String(rawVal || '').toLowerCase().trim();
+    if (!v) return null;
+    if (v === 'hot' || v === 'positive') return 'HOT';
+    if (v === 'warm' || v === 'average') return 'WARM';
+    if (v === 'cold' || v === 'negative') return 'COLD';
+    return null;
+  },
+
   _buildExcelEmployeeMatcher(
     activeEmployees: Array<{
       id: number;
@@ -4257,6 +4338,9 @@ export const crmService = {
       let allocatedHeaderValue = '';
       let assignedHeaderValue = '';
       let assignedWasAssisted = false;
+      let statusHeaderValue = '';
+      let reasonHeaderValue = '';
+      let prospectHeaderValue = '';
 
       for (const [header, val] of Object.entries(row)) {
         const cleanHeader = header.trim();
@@ -4302,6 +4386,16 @@ export const crmService = {
 
         if (!allocatedHeaderValue && this._excelIsAllocatedHeader(lowerHeader) && strVal) {
           allocatedHeaderValue = strVal;
+        }
+
+        if (this._excelIsStatusHeader(lowerHeader) && strVal && !statusHeaderValue) {
+          statusHeaderValue = strVal;
+        }
+        if ((lowerHeader === 'reason' || lowerHeader === 'sub status' || lowerHeader === 'sub_status') && strVal && !reasonHeaderValue) {
+          reasonHeaderValue = strVal;
+        }
+        if ((lowerHeader === 'prospect' || lowerHeader === 'priority' || lowerHeader === 'lead status') && strVal && !prospectHeaderValue) {
+          prospectHeaderValue = strVal;
         }
 
         if (this._excelIsAssignedHeader(lowerHeader) && strVal) {
@@ -4609,6 +4703,9 @@ export const crmService = {
           at: arrivedAt,
         });
 
+        const rowStatus = this._excelMapStatus(statusHeaderValue, reasonHeaderValue);
+        const rowProspect = this._excelMapProspect(prospectHeaderValue || statusHeaderValue);
+
         leadsToInsert.push({
           rowNumber,
           rawRow: row,
@@ -4617,7 +4714,8 @@ export const crmService = {
             scope: campaignScope,
             phone: phone || 'N/A',
             name: name || 'Unnamed Lead',
-            status: CrmLeadStatus.NOT_STARTED,
+            status: rowStatus,
+            ...(rowProspect ? { prospect: rowProspect } : {}),
             customFields,
             leadSource: 'EXCEL',
             telecallerId: rowTelecallerId || null,
