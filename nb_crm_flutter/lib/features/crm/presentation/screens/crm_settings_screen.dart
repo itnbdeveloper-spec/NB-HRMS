@@ -621,7 +621,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Admin Control: Toggle and customize which metrics, lead analytics, and 9ance telephony statistics appear on your CRM Dashboard.',
+                          'Admin Control: Toggle which metrics appear on the CRM Dashboard for other users. Admins always see every KPI.',
                           style: TextStyle(fontSize: 13, color: textMuted),
                         ),
                       ],

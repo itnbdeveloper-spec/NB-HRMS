@@ -221,6 +221,19 @@ class _CrmDashboardView extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
+            if (state.kpiMetrics != null) ...[
+              _buildProspectPipeline(
+                context,
+                kpi: state.kpiMetrics!,
+                isDark: isDark,
+                cardBg: cardBg,
+                borderColor: borderColor,
+                textMuted: textMuted,
+                canOpenPreSales: canReadPreSales,
+              ),
+              const SizedBox(height: 16),
+            ],
+
             // KPI Grid (Fully Responsive on All Screen Sizes, Admin Toggleable)
             if (state.status == LoadStatus.loading && state.kpiMetrics == null)
               const Center(child: Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator()))
@@ -228,7 +241,8 @@ class _CrmDashboardView extends StatelessWidget {
               (() {
                 final kpi = state.kpiMetrics!;
                 final settings = state.settings;
-                final isPersonal = kpi.isPersonal || !Permissions.isAdmin(auth.user?.role);
+                final isAdminViewer = Permissions.isAdmin(auth.user?.role);
+                final isPersonal = kpi.isPersonal || !isAdminViewer;
                 final List<Widget> cards = [];
 
                 final kpiVars = <String, String>{
@@ -245,7 +259,7 @@ class _CrmDashboardView extends StatelessWidget {
                   'missedCalls': '${kpi.missedCalls}',
                 };
 
-                if (settings?.kpiShowActiveLeads ?? true) {
+                if (isAdminViewer || (settings?.kpiShowActiveLeads ?? true)) {
                   final activeM = _kpiMeaning(settings, 'active_leads', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -282,7 +296,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowTodayFollowups ?? true) {
+                if (isAdminViewer || (settings?.kpiShowTodayFollowups ?? true)) {
                   final m = _kpiMeaning(settings, 'today_followups', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -302,7 +316,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowInterestedDeals ?? true) {
+                if (isAdminViewer || (settings?.kpiShowInterestedDeals ?? true)) {
                   final m = _kpiMeaning(settings, 'interested_deals', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -322,7 +336,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowBinCount ?? true) {
+                if (isAdminViewer || (settings?.kpiShowBinCount ?? true)) {
                   final m = _kpiMeaning(settings, 'bin_count', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -342,7 +356,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowTotalCalls ?? true) {
+                if (isAdminViewer || (settings?.kpiShowTotalCalls ?? true)) {
                   final m = _kpiMeaning(settings, 'total_calls', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -362,7 +376,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowAnsweredCalls ?? true) {
+                if (isAdminViewer || (settings?.kpiShowAnsweredCalls ?? true)) {
                   final m = _kpiMeaning(settings, 'answered_calls', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -382,7 +396,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowMissedCalls ?? true) {
+                if (isAdminViewer || (settings?.kpiShowMissedCalls ?? true)) {
                   final m = _kpiMeaning(settings, 'missed_calls', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -402,7 +416,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowTalkTime ?? true) {
+                if (isAdminViewer || (settings?.kpiShowTalkTime ?? true)) {
                   final m = _kpiMeaning(settings, 'talk_time', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -422,7 +436,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowFreshLeads ?? true) {
+                if (isAdminViewer || (settings?.kpiShowFreshLeads ?? true)) {
                   final m = _kpiMeaning(settings, 'fresh_leads', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -442,7 +456,7 @@ class _CrmDashboardView extends StatelessWidget {
                   ));
                 }
 
-                if (settings?.kpiShowConversionRate ?? true) {
+                if (isAdminViewer || (settings?.kpiShowConversionRate ?? true)) {
                   final m = _kpiMeaning(settings, 'conversion_rate', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
@@ -488,19 +502,17 @@ class _CrmDashboardView extends StatelessWidget {
                       final isLarge = cardWidth >= 900;
                       final isMedium = cardWidth >= 600;
 
-                      final crossAxisCount = isLarge ? 4 : (isMedium ? 3 : 2);
-                      final childAspectRatio = isLarge
-                          ? 1.72
-                          : (isMedium ? 1.42 : (cardWidth < 360 ? 1.02 : (cardWidth < 420 ? 1.12 : 1.28)));
+                      final cols = isLarge ? 4 : (isMedium ? 3 : 2);
+                      const gap = 10.0;
+                      final tileWidth = (cardWidth - gap * (cols - 1)) / cols;
 
-                      return GridView.count(
-                        crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        childAspectRatio: childAspectRatio,
-                        children: cards,
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          for (final card in cards)
+                            SizedBox(width: tileWidth, child: card),
+                        ],
                       );
                     },
                   ),
@@ -565,20 +577,15 @@ class _CrmDashboardView extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (canAccessSettings)
+                            TextButton(
+                              onPressed: () => context.go('/crm/settings'),
+                              child: const Text('Manage KPIs', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            ),
                         ],
                       ),
                     ),
                     gridWidget,
-                    const SizedBox(height: 16),
-                    _buildProspectPipeline(
-                      context,
-                      kpi: kpi,
-                      isDark: isDark,
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      textMuted: textMuted,
-                      canOpenPreSales: canReadPreSales,
-                    ),
                   ],
                 );
               })(),
@@ -1082,6 +1089,7 @@ class _CrmDashboardView extends StatelessWidget {
           onExit: (_) => setHoverState(() => isHovered = false),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: isHovered
                   ? (isDark ? const Color(0xFF262E3D) : Colors.white)
@@ -1107,114 +1115,109 @@ class _CrmDashboardView extends StatelessWidget {
               child: InkWell(
                 onTap: onTap,
                 borderRadius: BorderRadius.circular(14),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? Colors.white70 : const Color(0xFF64748B),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Row(
+                      Container(width: 4, color: color),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Tooltip(
-                                message: 'Learn what "$title" means & calculation',
-                                child: InkWell(
-                                  onTap: () => _showKpiMeaningDialog(
-                                    context,
-                                    title: title,
-                                    value: value,
-                                    color: color,
-                                    definition: meaningDefinition,
-                                    calculation: meaningCalculation,
-                                    action: meaningAction,
-                                    actionLabel: actionLabel,
-                                    onNavigate: onTap,
-                                    isDark: isDark,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      title,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(3),
+                                  Tooltip(
+                                    message: 'Learn what "$title" means & calculation',
+                                    child: InkWell(
+                                      onTap: () => _showKpiMeaningDialog(
+                                        context,
+                                        title: title,
+                                        value: value,
+                                        color: color,
+                                        definition: meaningDefinition,
+                                        calculation: meaningCalculation,
+                                        action: meaningAction,
+                                        actionLabel: actionLabel,
+                                        onNavigate: onTap,
+                                        isDark: isDark,
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(3),
+                                        child: Icon(
+                                          Icons.info_outline_rounded,
+                                          size: 14,
+                                          color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Container(
+                                    padding: const EdgeInsets.all(5),
+                                    decoration: BoxDecoration(
+                                      color: color.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Icon(icon, size: 15, color: color),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      value,
+                                      style: TextStyle(
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -0.6,
+                                        height: 1,
+                                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ),
+                                  AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 150),
+                                    opacity: isHovered ? 1.0 : 0.35,
                                     child: Icon(
-                                      Icons.info_outline_rounded,
-                                      size: 13,
-                                      color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                                      Icons.arrow_forward_rounded,
+                                      size: 14,
+                                      color: color,
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
-                              const SizedBox(width: 4),
-                              Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: color.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(8),
+                              const SizedBox(height: 4),
+                              Text(
+                                subtext,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDark ? Colors.white54 : const Color(0xFF64748B),
                                 ),
-                                child: Icon(icon, size: 14, color: color),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Expanded(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    value,
-                                    style: TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.5,
-                                      color: isDark ? Colors.white : const Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              AnimatedOpacity(
-                                duration: const Duration(milliseconds: 150),
-                                opacity: isHovered ? 1.0 : 0.4,
-                                child: Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 13,
-                                  color: color,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            subtext,
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              color: isDark ? Colors.white54 : const Color(0xFF94A3B8),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
