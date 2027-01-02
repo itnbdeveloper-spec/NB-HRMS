@@ -156,7 +156,7 @@ class _LookupContextWrapperState extends State<_LookupContextWrapper> {
           Padding(
             padding: const EdgeInsets.only(left: 4, top: 6),
             child: IconButton(
-              tooltip: 'Add new ${widget.category} option',
+              tooltip: 'Add new ${lookupCategoryTitle(widget.category)} option',
               onPressed: _creating ? null : _onAddPressed,
               icon: _creating
                   ? const SizedBox(
@@ -901,7 +901,7 @@ class _LookupCodeDropdownState extends State<_LookupCodeDropdown> {
                   ))
               .copyWith(
             errorText:
-                'No options configured. Add some under Configurations → ${widget.category}.',
+                'No options configured. Add some under Configurations → ${lookupCategoryTitle(widget.category)}.',
           ),
           child: const Text('—'),
         ),
@@ -1128,7 +1128,7 @@ class _LookupLabelDropdownState extends State<_LookupLabelDropdown> {
             labelText: widget.label,
             border: const OutlineInputBorder(),
             errorText:
-                'No options configured under Configurations → ${widget.category}.',
+                'No options configured under Configurations → ${lookupCategoryTitle(widget.category)}.',
           ),
           child: const Text('—'),
         ),

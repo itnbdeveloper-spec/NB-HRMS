@@ -14,6 +14,25 @@ bool lookupQuickCreateAllowed(String category) {
   return true;
 }
 
+String lookupCategoryTitle(String category) {
+  switch (category.trim().toUpperCase()) {
+    case 'VISITOR_PURPOSE':
+      return 'Visit Purpose';
+    case 'VISITOR_TYPE':
+      return 'Visitor Type';
+    case 'VISITOR_MEETING_LOCATION':
+      return 'Meeting Location';
+    case 'VISITOR_ID_TYPE':
+      return 'Govt ID Type';
+    case 'COURIER_COMPANY':
+      return 'Courier Company';
+    case 'VISITOR_ASSET_TYPE':
+      return 'Visitor Asset Type';
+    default:
+      return category;
+  }
+}
+
 String _codeFromLabel(String label) {
   final cleaned = label
       .trim()
@@ -49,7 +68,7 @@ Future<LookupOption?> showQuickCreateLookupDialog(
         builder: (ctx, setLocal) {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
           return AlertDialog(
-            title: Text(title ?? 'Add $category option'),
+            title: Text(title ?? 'Add ${lookupCategoryTitle(category)} option'),
             content: SizedBox(
               width: 440,
               child: Column(
@@ -57,7 +76,7 @@ Future<LookupOption?> showQuickCreateLookupDialog(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Creates a new option under Configurations → $category.',
+                    'Creates a new option under Configurations → ${lookupCategoryTitle(category)}.',
                     style: Theme.of(ctx).textTheme.bodySmall,
                   ),
                   if (parentCode != null && parentCode.isNotEmpty) ...[

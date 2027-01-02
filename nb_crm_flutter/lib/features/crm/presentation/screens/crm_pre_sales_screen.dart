@@ -32,6 +32,7 @@ import '../widgets/crm_telecaller_status_dialog.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
 import '../widgets/crm_prospect_dialog.dart';
 import '../widgets/crm_budget_field.dart';
+import '../widgets/crm_meeting_purpose_field.dart';
 
 
 class CrmPreSalesScreen extends StatelessWidget {
@@ -11234,6 +11235,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     final occupationController = TextEditingController();
     final budgetRangeController = TextEditingController();
     String? selectedBuyingPurpose;
+    String? selectedMeetingPurpose;
     String? selectedConfiguration;
     String? selectedPurchaseTimeline;
     String? selectedVisitorLogId;
@@ -11277,6 +11279,11 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         );
     final showExtraLocation = !hasColKey(['location', 'city', 'area']);
     final showExtraPurpose = !hasColKey(['purpose_of_buying', 'buying_purpose']);
+    final isFinserveScope = CrmRepository.crmScopeNotifier.value == 'NB_FINSERVE';
+    final showExtraMeetingPurpose = !isFinserveScope &&
+        !formColumns.any(
+          (c) => crmIsMeetingPurposeColumn(label: c.label, columnKey: c.columnKey),
+        );
     final showExtraConfig = !hasColKey(['configuration', 'config', 'bhk', 'size']);
     final showExtraOccupation = !hasColKey(['occupation', 'profession']);
     final showExtraBudget = !hasColKey(['budget_range', 'budget']);
@@ -11373,6 +11380,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
               controllers[col.columnKey]?.text = clean.replaceAll('+', '');
             }
           }
+        } else if (crmIsMeetingPurposeColumn(label: col.label, columnKey: col.columnKey)) {
+          if (vPurpose.isNotEmpty) {
+            controllers[col.columnKey]?.text = crmVisitorPurposeLabel(vPurpose);
+          }
         } else if (k == 'notes' || k == 'remarks' || l.contains('note') || l.contains('remark')) {
           final noteParts = [
             if (vIsSiteVisit) 'Site Visit #${vSiteVisitNum ?? 1}',
@@ -11403,12 +11414,18 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
           selectedLeadSource = 'Walk-in';
         }
         visitorMatches = [];
+        if (vPurpose.isNotEmpty) {
+          selectedMeetingPurpose = crmVisitorPurposeLabel(vPurpose);
+        }
       });
     }
 
+    final leadsBloc = context.read<CrmLeadsBloc>();
     showDialog<void>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
+      builder: (dialogCtx) => BlocProvider.value(
+        value: leadsBloc,
+        child: StatefulBuilder(
         builder: (ctx, setDialogState) {
           if (!hubCpsLoaded) {
             hubCpsLoaded = true;
@@ -11946,10 +11963,22 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       ))
                         CrmBudgetField(
                           value: controllers[col.columnKey]?.text,
+                          ranges: settings?.budgetRanges,
                           onChanged: (val) => setDialogState(() {
                             controllers[col.columnKey]?.text = val;
                             selectedBudgetRange = val;
                             budgetRangeController.text = val;
+                          }),
+                        )
+                      else if (crmIsMeetingPurposeColumn(
+                        label: col.label,
+                        columnKey: col.columnKey,
+                      ))
+                        CrmMeetingPurposeField(
+                          value: controllers[col.columnKey]?.text,
+                          onChanged: (val) => setDialogState(() {
+                            controllers[col.columnKey]?.text = val;
+                            selectedMeetingPurpose = val;
                           }),
                         )
                       else if (col.dataType == 'SELECT' && col.options.isNotEmpty)
@@ -12357,6 +12386,22 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                   ),
                 ),
               ],
+              if (showExtraMeetingPurpose) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Purpose of Meeting', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      CrmMeetingPurposeField(
+                        value: selectedMeetingPurpose,
+                        onChanged: (val) => setDialogState(() => selectedMeetingPurpose = val),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (showExtraPurpose) ...[
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
@@ -12714,6 +12759,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             if (selectedBuyingPurpose != null && selectedBuyingPurpose!.isNotEmpty) {
               customFields['Purpose_of_Buying'] = selectedBuyingPurpose;
             }
+            if (selectedMeetingPurpose != null && selectedMeetingPurpose!.isNotEmpty) {
+              customFields['Purpose_of_Meeting'] = selectedMeetingPurpose;
+              customFields['purpose'] = selectedMeetingPurpose;
+            }
             if (selectedConfiguration != null && selectedConfiguration!.isNotEmpty) {
               customFields['Configuration'] = selectedConfiguration;
             }
@@ -12817,6 +12866,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     ),
   );
         },
+        ),
       ),
     ).whenComplete(() {
       visitorSearchDebounce?.cancel();
@@ -12958,10 +13008,29 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             lead.customFields[col.columnKey.toLowerCase()]?.toString() ??
             '';
       }
+      if (crmIsMeetingPurposeColumn(label: col.label, columnKey: col.columnKey)) {
+        initialVal = crmVisitorPurposeLabel(
+          initialVal.isNotEmpty
+              ? initialVal
+              : (lead.customFields['Purpose_of_Meeting']?.toString() ??
+                  lead.customFields['purpose']?.toString() ??
+                  ''),
+        );
+      }
       controllers[col.columnKey] = TextEditingController(text: initialVal);
     }
 
     final settings = context.read<CrmLeadsBloc>().state.settings;
+    String? selectedMeetingPurpose = crmVisitorPurposeLabel(
+      lead.customFields['Purpose_of_Meeting']?.toString() ??
+          lead.customFields['purpose']?.toString() ??
+          '',
+    );
+    if (selectedMeetingPurpose.isEmpty) selectedMeetingPurpose = null;
+    final showExtraMeetingPurpose = !isFinserve &&
+        !formColumns.any(
+          (c) => crmIsMeetingPurposeColumn(label: c.label, columnKey: c.columnKey),
+        );
     String selectedLoanType = '';
     if (isFinserve) {
       selectedLoanType = lead.customFields['Loan_Type']?.toString() ??
@@ -13060,11 +13129,14 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       }
     } catch (_) {}
 
+    final leadsBloc = context.read<CrmLeadsBloc>();
     showDialog<void>(
       context: context,
       builder: (dialogCtx) {
         final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
-        return StatefulBuilder(
+        return BlocProvider.value(
+          value: leadsBloc,
+          child: StatefulBuilder(
           builder: (ctx, setEditState) {
             if (!effectiveReadOnly && !hubCpsLoaded) {
               hubCpsLoaded = true;
@@ -13404,6 +13476,24 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       ),
                     ],
 
+                  if (showExtraMeetingPurpose) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Purpose of Meeting', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 6),
+                          CrmMeetingPurposeField(
+                            value: selectedMeetingPurpose,
+                            enabled: !effectiveReadOnly,
+                            onChanged: (val) => setEditState(() => selectedMeetingPurpose = val),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
                   ...formColumns.map((col) {
                     final labelLower = col.label.toLowerCase();
                     final keyLower = col.columnKey.toLowerCase();
@@ -13500,8 +13590,21 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                             CrmBudgetField(
                               value: controllers[col.columnKey]?.text,
                               enabled: !effectiveReadOnly,
+                              ranges: settings?.budgetRanges,
                               onChanged: (val) => setEditState(() {
                                 controllers[col.columnKey]?.text = val;
+                              }),
+                            )
+                          else if (crmIsMeetingPurposeColumn(
+                            label: col.label,
+                            columnKey: col.columnKey,
+                          ))
+                            CrmMeetingPurposeField(
+                              value: controllers[col.columnKey]?.text,
+                              enabled: !effectiveReadOnly,
+                              onChanged: (val) => setEditState(() {
+                                controllers[col.columnKey]?.text = val;
+                                selectedMeetingPurpose = val;
                               }),
                             )
                           else if (col.dataType == 'PHONE' ||
@@ -13826,6 +13929,11 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     customFields['loan_documents'] = uploadedDocs.values.toList();
                   }
 
+                  if (selectedMeetingPurpose != null && selectedMeetingPurpose!.isNotEmpty) {
+                    customFields['Purpose_of_Meeting'] = selectedMeetingPurpose;
+                    customFields['purpose'] = selectedMeetingPurpose;
+                  }
+
                   if (!canEditIdentity) {
                     name = lead.name;
                     phone = lead.phone;
@@ -13938,6 +14046,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
           ],
         );
           },
+        ),
         );
       },
     ).whenComplete(() {

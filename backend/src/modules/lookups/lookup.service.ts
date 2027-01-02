@@ -66,7 +66,7 @@ export const LOOKUP_CATEGORIES = [
   { key: 'DPR_STATUS', label: 'DPR Status', description: 'Not Started, In Progress, Completed, …' },
   // Visitor Management & Front Desk
   { key: 'VISITOR_TYPE', label: 'Visitor Type', description: 'Client, Interview, Vendor, VIP, Personal, …' },
-  { key: 'VISITOR_PURPOSE', label: 'Visit Purpose', description: 'Business Meeting, Interview, Site Inspection, …' },
+  { key: 'VISITOR_PURPOSE', label: 'Visit Purpose', description: 'Business Meeting, Interview, Site Inspection, … Same list used by Visitor Desk and CRM Purpose of Meeting.' },
   { key: 'VISITOR_MEETING_LOCATION', label: 'Meeting Location', description: 'Boardroom, Conf Room A, HR Cabin, Lobby, …' },
   { key: 'VISITOR_ID_TYPE', label: 'Govt ID Type', description: 'Aadhaar, PAN, Driving License, Passport, …' },
   { key: 'COURIER_COMPANY', label: 'Courier Company', description: 'Blue Dart, DTDC, Delhivery, Amazon, …' },
@@ -74,6 +74,19 @@ export const LOOKUP_CATEGORIES = [
 ] as const;
 
 export type LookupCategoryKey = (typeof LOOKUP_CATEGORIES)[number]['key'];
+
+/** Canonical visit / meeting purposes. Visitor Desk, public check-in, and CRM all use VISITOR_PURPOSE. */
+export const DEFAULT_VISITOR_PURPOSES: Array<{ code: string; label: string; sortOrder: number }> = [
+  { code: 'SAMPLE_HOUSE', label: 'Sample House', sortOrder: 1 },
+  { code: 'SITE_VISIT', label: 'Site Visit', sortOrder: 2 },
+  { code: 'BUSINESS_MEETING', label: 'Business Meeting', sortOrder: 3 },
+  { code: 'JOB_INTERVIEW', label: 'Job Interview', sortOrder: 4 },
+  { code: 'VENDOR_MEET', label: 'Vendor Discussion', sortOrder: 5 },
+  { code: 'MAINTENANCE_SERVICE', label: 'Maintenance / Service', sortOrder: 6 },
+  { code: 'SITE_INSPECTION', label: 'Site Inspection / Audit', sortOrder: 7 },
+  { code: 'DELIVERY_PICKUP', label: 'Delivery / Pickup', sortOrder: 8 },
+  { code: 'OTHER', label: 'Other', sortOrder: 9 },
+];
 
 function normalizeCode(code: string): string {
   return code.trim().toUpperCase().replace(/\s+/g, '_').replace(/[^A-Z0-9_+-]/g, '');
@@ -84,7 +97,27 @@ export const lookupService = {
     return LOOKUP_CATEGORIES.map((c) => ({ ...c }));
   },
 
+  async ensureVisitorPurposeDefaults() {
+    for (const row of DEFAULT_VISITOR_PURPOSES) {
+      await prisma.systemLookup.upsert({
+        where: { category_code: { category: 'VISITOR_PURPOSE', code: row.code } },
+        create: {
+          category: 'VISITOR_PURPOSE',
+          code: row.code,
+          label: row.label,
+          sortOrder: row.sortOrder,
+          isActive: true,
+        },
+        update: {},
+      });
+    }
+  },
+
   async list(category?: string, opts?: { activeOnly?: boolean }) {
+    const cat = category?.toUpperCase();
+    if (!cat || cat === 'VISITOR_PURPOSE') {
+      await this.ensureVisitorPurposeDefaults();
+    }
     return prisma.systemLookup.findMany({
       where: {
         ...(category ? { category: category.toUpperCase() } : {}),
@@ -95,6 +128,7 @@ export const lookupService = {
   },
 
   async listGrouped(opts?: { activeOnly?: boolean }) {
+    await this.ensureVisitorPurposeDefaults();
     const rows = await this.list(undefined, opts);
     const byCat: Record<string, typeof rows> = {};
     for (const row of rows) {

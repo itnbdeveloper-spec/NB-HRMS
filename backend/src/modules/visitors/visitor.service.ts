@@ -5,6 +5,7 @@ import { emitErpUpdate } from '../collaboration/socket';
 import { hubApiService } from '../hub/hub.service';
 import { visitorTypesForProfiles, type HubAdminProfile } from '../hub/hub-admins.service';
 import { crmService } from '../crm/crm.service';
+import { DEFAULT_VISITOR_PURPOSES, lookupService } from '../lookups/lookup.service';
 import { telecallerIdForDirectSalesAssign } from '../crm/directSalesTelecaller';
 import { checkRateLimit } from '../push/rateLimit';
 import {
@@ -2662,9 +2663,10 @@ export const visitorService = {
       showInPublicForm: w.showInPublicForm,
     }));
 
-    // Dynamic visitor purposes from reception-managed system_lookups (same source as desk).
+    // Same VISITOR_PURPOSE catalog as Configurations → Visit Purpose and CRM.
     let purposes: Array<{ code: string; label: string }> = [];
     try {
+      await lookupService.ensureVisitorPurposeDefaults();
       const rows = await prisma.systemLookup.findMany({
         where: { category: 'VISITOR_PURPOSE', isActive: true },
         orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
@@ -2675,25 +2677,7 @@ export const visitorService = {
       purposes = [];
     }
     if (!purposes.length) {
-      purposes = [
-        { code: 'SAMPLE_HOUSE', label: 'Sample House' },
-        { code: 'SITE_VISIT', label: 'Site Visit' },
-        { code: 'BUSINESS_MEETING', label: 'Business Meeting' },
-        { code: 'JOB_INTERVIEW', label: 'Job Interview' },
-        { code: 'VENDOR_MEET', label: 'Vendor Discussion' },
-        { code: 'MAINTENANCE_SERVICE', label: 'Maintenance / Service' },
-        { code: 'SITE_INSPECTION', label: 'Site Inspection / Audit' },
-        { code: 'DELIVERY_PICKUP', label: 'Delivery / Pickup' },
-        { code: 'OTHER', label: 'Other' },
-      ];
-    } else {
-      const existingCodes = new Set(purposes.map((p) => p.code.toUpperCase()));
-      if (!existingCodes.has('SITE_VISIT')) {
-        purposes.unshift({ code: 'SITE_VISIT', label: 'Site Visit' });
-      }
-      if (!existingCodes.has('SAMPLE_HOUSE')) {
-        purposes.unshift({ code: 'SAMPLE_HOUSE', label: 'Sample House' });
-      }
+      purposes = DEFAULT_VISITOR_PURPOSES.map((p) => ({ code: p.code, label: p.label }));
     }
 
     let channelPartners: Array<{

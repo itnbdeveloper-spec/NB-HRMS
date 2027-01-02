@@ -17,22 +17,34 @@ bool crmIsRealEstateBudgetColumn({
   return l == 'budget' || l == 'budget range' || k == 'budget' || k == 'budget_range';
 }
 
+CrmLeadsBloc? _tryLeadsBloc(BuildContext context, {bool listen = false}) {
+  try {
+    return listen ? context.watch<CrmLeadsBloc>() : context.read<CrmLeadsBloc>();
+  } catch (_) {
+    return null;
+  }
+}
+
 class CrmBudgetField extends StatelessWidget {
   const CrmBudgetField({
     super.key,
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.ranges,
   });
 
   final String? value;
   final ValueChanged<String> onChanged;
   final bool enabled;
+  final List<String>? ranges;
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<CrmLeadsBloc>().state.settings;
-    final ranges = List<String>.from(settings?.budgetRanges ?? CrmSettings.defaultBudgetRanges);
+    final settings = _tryLeadsBloc(context, listen: true)?.state.settings;
+    final ranges = List<String>.from(
+      settings?.budgetRanges ?? this.ranges ?? CrmSettings.defaultBudgetRanges,
+    );
     final current = (value ?? '').trim();
     if (current.isNotEmpty && !ranges.contains(current)) {
       ranges.insert(0, current);
@@ -90,14 +102,16 @@ class CrmBudgetField extends StatelessWidget {
               if (added == null || added.isEmpty || !context.mounted) return;
               try {
                 final currentRanges = List<String>.from(
-                  context.read<CrmLeadsBloc>().state.settings?.budgetRanges ?? CrmSettings.defaultBudgetRanges,
+                  _tryLeadsBloc(context)?.state.settings?.budgetRanges ??
+                      this.ranges ??
+                      CrmSettings.defaultBudgetRanges,
                 );
                 if (!currentRanges.contains(added)) currentRanges.add(added);
                 await context.read<CrmRepository>().updateSettings({
                   'budget_ranges': currentRanges,
                 });
                 if (context.mounted) {
-                  context.read<CrmLeadsBloc>().add(const CrmLeadsRefreshRequested());
+                  _tryLeadsBloc(context)?.add(const CrmLeadsRefreshRequested());
                 }
               } catch (_) {}
               onChanged(added);
