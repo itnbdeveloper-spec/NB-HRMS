@@ -2273,6 +2273,13 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
               textPrimary: textPrimary,
               textSecondary: textSecondary,
             ),
+            AppVersionPolicyCard(
+              surfaceColor: surfaceColor,
+              borderColor: borderColor,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+              isHub: true,
+            ),
             Container(
           decoration: BoxDecoration(
             color: surfaceColor,

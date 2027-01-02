@@ -537,6 +537,15 @@ hubBridgeRouter.post('/partners/:partnerId/leads', async (req: Request, res: Res
   return createHubImportedLead(req, res, partnerId);
 });
 
+/** Hub app: fast Redis-cached index of existing CP lead phones for duplicate detection. */
+hubBridgeRouter.get('/lead-phones', async (_req: Request, res: Response) => {
+  try {
+    const index = await hubApiService.getLeadPhoneIndex();
+    return res.json({ success: true, data: index });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err.message || 'Failed to load lead phone index' });
+  }
+});
 /** Hub app: update a CRM lead's status (syncs directly with NB CRM). */
 hubBridgeRouter.patch('/leads/:leadId/status', async (req: Request, res: Response) => {
   try {
@@ -629,6 +638,39 @@ hubBridgeRouter.post('/leads/:leadId/follow-ups', async (req: Request, res: Resp
   }
 });
 
+/** Hub app: move a single CRM lead to Bin (soft-delete). */
+hubBridgeRouter.delete('/leads/:leadId', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    if (!leadId) {
+      return res.status(400).json({ success: false, message: 'leadId is required' });
+    }
+    const { crmService } = await import('../crm/crm.service');
+    const deleted = await crmService.moveToBin(leadId, { role: 'ADMIN' });
+    await hubApiService.invalidateHubCaches();
+    return res.json({ success: true, data: deleted });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to delete lead' });
+  }
+});
+
+/** Hub app: bulk move CRM leads to Bin (soft-delete). */
+hubBridgeRouter.post('/leads/bulk-delete', async (req: Request, res: Response) => {
+  try {
+    const rawIds = Array.isArray(req.body?.leadIds) ? req.body.leadIds : [];
+    const leadIds = rawIds.map((id: any) => String(id || '').trim()).filter(Boolean);
+    if (!leadIds.length) {
+      return res.status(400).json({ success: false, message: 'leadIds array is required' });
+    }
+    const { crmService } = await import('../crm/crm.service');
+    const result = await crmService.bulkMoveLeadsToBin(leadIds, { role: 'ADMIN' });
+    await hubApiService.invalidateHubCaches();
+    return res.json({ success: true, data: result });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to bulk delete leads' });
+  }
+});
+
 // =============================================================================
 // NB Hub Welcome Popup Configuration & Media Upload (Images + Videos)
 // =============================================================================
@@ -643,6 +685,16 @@ hubBridgeRouter.get('/welcome-popup', async (_req: Request, res: Response) => {
     res.json({ success: true, data: config });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message || 'Failed to load welcome popup config' });
+  }
+});
+
+/** Hub app: read NB Hub app version policy (controlled by CRM Superadmin). */
+hubBridgeRouter.get('/version', async (_req: Request, res: Response) => {
+  try {
+    const policy = await hubApiService.getHubVersionPolicy();
+    res.json({ success: true, data: policy });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to load NB Hub version policy' });
   }
 });
 

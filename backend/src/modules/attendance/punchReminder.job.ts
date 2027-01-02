@@ -74,12 +74,13 @@ async function notify(userId: string, kind: string, title: string, body: string)
     userIds: [userId],
     title,
     body,
-    kind: 'punch',
+    kind,
+    catalogKey: 'punch',
     path: '/home',
     persist: true,
     socket: true,
     push: true,
-        skipPermissionFilter: true,
+    skipPermissionFilter: true,
     id: `${kind}:${userId}`,
   });
 }

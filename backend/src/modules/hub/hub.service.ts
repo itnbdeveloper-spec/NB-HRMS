@@ -1,5 +1,6 @@
 import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
+import { redis, connectRedis } from '../../config/redis';
 import {
   HubPartner,
   HubTrashRecord,
@@ -30,6 +31,82 @@ function asStringList(raw: unknown): string[] {
 export class HubApiService {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
+
+  private static readonly REDIS_PARTNERS_KEY = 'nb_hub:partners:all';
+  private static readonly REDIS_HIERARCHY_KEY = 'nb_hub:hierarchy:all';
+  private static readonly REDIS_LEAD_PHONES_KEY = 'nb_hub:lead_phones';
+
+  private async _redisGetJson<T>(key: string): Promise<T | null> {
+    try {
+      await connectRedis();
+      if (!redis.isOpen) return null;
+      const raw = await redis.get(key);
+      if (!raw) return null;
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  private async _redisSetJson(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+    try {
+      await connectRedis();
+      if (!redis.isOpen) return;
+      await redis.set(key, JSON.stringify(value), { EX: ttlSeconds });
+    } catch {}
+  }
+
+  async invalidateHubCaches(): Promise<void> {
+    try {
+      await connectRedis();
+      if (!redis.isOpen) return;
+      await redis.del([
+        HubApiService.REDIS_PARTNERS_KEY,
+        HubApiService.REDIS_HIERARCHY_KEY,
+        HubApiService.REDIS_LEAD_PHONES_KEY,
+      ]);
+    } catch {}
+  }
+
+  async getLeadPhoneIndex(): Promise<Record<string, { id: string; name: string; hubPartnerId: string | null; channelPartnerName: string | null }>> {
+    const cached = await this._redisGetJson<Record<string, { id: string; name: string; hubPartnerId: string | null; channelPartnerName: string | null }>>(
+      HubApiService.REDIS_LEAD_PHONES_KEY,
+    );
+    if (cached) return cached;
+
+    const rows = await prisma.crmLead.findMany({
+      where: {
+        isDeleted: false,
+        campaignId: { not: null },
+        OR: [
+          { hubPartnerId: { not: null } },
+          { channelPartnerName: { not: null } },
+          { leadSource: { contains: 'channel', mode: 'insensitive' } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        hubPartnerId: true,
+        channelPartnerName: true,
+      },
+    });
+
+    const index: Record<string, { id: string; name: string; hubPartnerId: string | null; channelPartnerName: string | null }> = {};
+    for (const r of rows) {
+      const tail = last10Digits(r.phone);
+      if (tail.length < 10 || index[tail]) continue;
+      index[tail] = {
+        id: r.id,
+        name: (r.name || 'Lead').trim(),
+        hubPartnerId: r.hubPartnerId || null,
+        channelPartnerName: r.channelPartnerName || null,
+      };
+    }
+    await this._redisSetJson(HubApiService.REDIS_LEAD_PHONES_KEY, index, 45);
+    return index;
+  }
 
   constructor(baseUrl?: string, timeoutMs = 10000) {
     const raw =
@@ -571,9 +648,15 @@ export class HubApiService {
   }
 
   async listAllPartnersEnriched(): Promise<HubPartner[]> {
+    const cached = await this._redisGetJson<HubPartner[]>(HubApiService.REDIS_PARTNERS_KEY);
+    if (cached && Array.isArray(cached) && cached.length > 0) {
+      return cached;
+    }
     try {
       const all = await this.getAllPartners();
-      return await this.enrichPartnersWithAssignments(all);
+      const enriched = await this.enrichPartnersWithAssignments(all);
+      await this._redisSetJson(HubApiService.REDIS_PARTNERS_KEY, enriched, 60);
+      return enriched;
     } catch {
       const rows = await (prisma as any).hubPartnerAssignment.findMany({
         orderBy: { updatedAt: 'desc' },
@@ -692,48 +775,11 @@ export class HubApiService {
   }
 
   async getWelcomePopupConfig() {
-    const defaults = {
-      enabled: false,
-      title: 'Welcome to NB Hub',
-      subtitle: 'Explore partner updates, offers & resources',
-      ctaLabel: 'Get Started',
-      ctaUrl: '',
-      skipLabel: 'Skip',
-      showFrequency: 'ONCE_PER_SESSION', // EVERY_LOGIN | ONCE_PER_SESSION | ONCE_PER_DAY | ONCE_EVER
-      targetRoles: ['CP', 'CA', 'DSA', 'MEMBER'],
-      backdropDismissible: false,
-      autoAdvanceImages: false,
-      themeStyle: 'LUXURY_DARK', // LUXURY_DARK | CLEAN_LIGHT | BRAND_GOLD
-      accentColor: '#D4AF37',
-      version: 1,
-      updatedAt: null as string | null,
-      updatedBy: null as string | null,
-      items: [] as Array<{
-        id: string;
-        type: 'image' | 'video';
-        url: string;
-        title?: string;
-        caption?: string;
-        imageSkipSeconds: number;
-        videoRequireHalfWatch: boolean;
-        sortOrder: number;
-      }>,
-    };
-    try {
-      const row = await prisma.crmSetting.findUnique({
-        where: { key: 'nb_hub_welcome_popup_config' },
-      });
-      if (!row?.value) return defaults;
-      const parsed = JSON.parse(row.value);
-      const validFreq = new Set(['EVERY_LOGIN', 'ONCE_PER_SESSION', 'ONCE_PER_DAY', 'ONCE_EVER']);
-      const validTheme = new Set(['LUXURY_DARK', 'CLEAN_LIGHT', 'BRAND_GOLD']);
-      const freq = String(parsed?.showFrequency || defaults.showFrequency).toUpperCase();
-      const theme = String(parsed?.themeStyle || defaults.themeStyle).toUpperCase();
-      const rawRoles = Array.isArray(parsed?.targetRoles)
-        ? parsed.targetRoles.map((r: unknown) => String(r || '').trim().toUpperCase()).filter(Boolean)
-        : defaults.targetRoles;
-      const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
-      const items = rawItems
+    const validFreq = new Set(['EVERY_LOGIN', 'ONCE_PER_SESSION', 'ONCE_PER_DAY', 'ONCE_EVER']);
+    const validTheme = new Set(['LUXURY_DARK', 'CLEAN_LIGHT', 'BRAND_GOLD']);
+    const validDisplayMode = new Set(['RANDOM', 'ALL', 'FIRST']);
+    const normalizeItems = (rawList: any[]) =>
+      rawList
         .filter((it: any) => it && typeof it.url === 'string' && it.url.trim().length > 0)
         .map((it: any, idx: number) => ({
           id: String(it.id || `item_${idx + 1}`),
@@ -747,25 +793,104 @@ export class HubApiService {
         }))
         .sort((a: any, b: any) => a.sortOrder - b.sortOrder);
 
+    const normalizePopup = (raw: any, idx: number) => {
+      const freq = String(raw?.showFrequency || 'ONCE_PER_SESSION').toUpperCase();
+      const theme = String(raw?.themeStyle || 'LUXURY_DARK').toUpperCase();
+      const roles = Array.isArray(raw?.targetRoles)
+        ? raw.targetRoles.map((r: unknown) => String(r || '').trim().toUpperCase()).filter(Boolean)
+        : ['CP', 'CA', 'DSA', 'MEMBER'];
+      return {
+        id: String(raw?.id || `popup_${idx + 1}`),
+        enabled: raw?.enabled !== false,
+        title: String(raw?.title ?? 'Welcome to NB Hub').trim() || 'Welcome to NB Hub',
+        subtitle: String(raw?.subtitle ?? '').trim(),
+        ctaLabel: String(raw?.ctaLabel ?? 'Get Started').trim() || 'Get Started',
+        ctaUrl: String(raw?.ctaUrl ?? '').trim(),
+        skipLabel: String(raw?.skipLabel ?? 'Skip').trim() || 'Skip',
+        showFrequency: validFreq.has(freq) ? freq : 'ONCE_PER_SESSION',
+        targetRoles: roles.length > 0 ? roles : ['CP', 'CA', 'DSA', 'MEMBER'],
+        backdropDismissible: raw?.backdropDismissible === true,
+        autoAdvanceImages: raw?.autoAdvanceImages === true,
+        themeStyle: validTheme.has(theme) ? theme : 'LUXURY_DARK',
+        accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(raw?.accentColor || ''))
+          ? String(raw.accentColor)
+          : '#D4AF37',
+        sortOrder: Number.isFinite(Number(raw?.sortOrder)) ? Number(raw.sortOrder) : idx,
+        items: normalizeItems(Array.isArray(raw?.items) ? raw.items : []),
+      };
+    };
+
+    const defaultPopup = normalizePopup(
+      {
+        id: 'popup_1',
+        enabled: true,
+        title: 'Welcome to NB Hub',
+        subtitle: 'Explore partner updates, offers & resources',
+        ctaLabel: 'Get Started',
+        skipLabel: 'Skip',
+        showFrequency: 'ONCE_PER_SESSION',
+        targetRoles: ['CP', 'CA', 'DSA', 'MEMBER'],
+        themeStyle: 'LUXURY_DARK',
+        accentColor: '#D4AF37',
+        items: [],
+      },
+      0,
+    );
+
+    const defaults = {
+      enabled: false,
+      displayMode: 'ALL' as 'RANDOM' | 'ALL' | 'FIRST',
+      title: defaultPopup.title,
+      subtitle: defaultPopup.subtitle,
+      ctaLabel: defaultPopup.ctaLabel,
+      ctaUrl: defaultPopup.ctaUrl,
+      skipLabel: defaultPopup.skipLabel,
+      showFrequency: defaultPopup.showFrequency,
+      targetRoles: defaultPopup.targetRoles,
+      backdropDismissible: false,
+      autoAdvanceImages: false,
+      themeStyle: defaultPopup.themeStyle,
+      accentColor: defaultPopup.accentColor,
+      version: 1,
+      updatedAt: null as string | null,
+      updatedBy: null as string | null,
+      items: defaultPopup.items,
+      popups: [defaultPopup],
+    };
+
+    try {
+      const row = await prisma.crmSetting.findUnique({
+        where: { key: 'nb_hub_welcome_popup_config' },
+      });
+      if (!row?.value) return defaults;
+      const parsed = JSON.parse(row.value);
+      const rawPopups = Array.isArray(parsed?.popups) ? parsed.popups : null;
+      const popups =
+        rawPopups && rawPopups.length > 0
+          ? rawPopups.map((p: any, idx: number) => normalizePopup(p, idx)).sort((a: any, b: any) => a.sortOrder - b.sortOrder)
+          : [normalizePopup(parsed, 0)];
+      const first = popups[0] || defaultPopup;
+      const dm = String(parsed?.displayMode || 'ALL').toUpperCase();
+
       return {
         enabled: parsed?.enabled === true,
-        title: String(parsed?.title ?? defaults.title).trim() || defaults.title,
-        subtitle: String(parsed?.subtitle ?? defaults.subtitle).trim(),
-        ctaLabel: String(parsed?.ctaLabel ?? defaults.ctaLabel).trim() || defaults.ctaLabel,
-        ctaUrl: String(parsed?.ctaUrl ?? '').trim(),
-        skipLabel: String(parsed?.skipLabel ?? defaults.skipLabel).trim() || defaults.skipLabel,
-        showFrequency: validFreq.has(freq) ? freq : defaults.showFrequency,
-        targetRoles: rawRoles.length > 0 ? rawRoles : defaults.targetRoles,
-        backdropDismissible: parsed?.backdropDismissible === true,
-        autoAdvanceImages: parsed?.autoAdvanceImages === true,
-        themeStyle: validTheme.has(theme) ? theme : defaults.themeStyle,
-        accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(parsed?.accentColor || ''))
-          ? String(parsed.accentColor)
-          : defaults.accentColor,
+        displayMode: (validDisplayMode.has(dm) ? dm : 'ALL') as 'RANDOM' | 'ALL' | 'FIRST',
+        title: first.title,
+        subtitle: first.subtitle,
+        ctaLabel: first.ctaLabel,
+        ctaUrl: first.ctaUrl,
+        skipLabel: first.skipLabel,
+        showFrequency: first.showFrequency,
+        targetRoles: first.targetRoles,
+        backdropDismissible: first.backdropDismissible,
+        autoAdvanceImages: first.autoAdvanceImages,
+        themeStyle: first.themeStyle,
+        accentColor: first.accentColor,
         version: Number(parsed?.version) || 1,
         updatedAt: parsed?.updatedAt ? String(parsed.updatedAt) : null,
         updatedBy: parsed?.updatedBy ? String(parsed.updatedBy) : null,
-        items,
+        items: first.items,
+        popups,
       };
     } catch {
       return defaults;
@@ -776,44 +901,75 @@ export class HubApiService {
     const prev = await this.getWelcomePopupConfig();
     const validFreq = new Set(['EVERY_LOGIN', 'ONCE_PER_SESSION', 'ONCE_PER_DAY', 'ONCE_EVER']);
     const validTheme = new Set(['LUXURY_DARK', 'CLEAN_LIGHT', 'BRAND_GOLD']);
-    const freq = String(input?.showFrequency || prev.showFrequency).toUpperCase();
-    const theme = String(input?.themeStyle || prev.themeStyle).toUpperCase();
-    const rawRoles = Array.isArray(input?.targetRoles)
-      ? input.targetRoles.map((r: unknown) => String(r || '').trim().toUpperCase()).filter(Boolean)
-      : prev.targetRoles;
-    const rawItems = Array.isArray(input?.items) ? input.items : prev.items;
-    const items = rawItems
-      .filter((it: any) => it && typeof it.url === 'string' && it.url.trim().length > 0)
-      .map((it: any, idx: number) => ({
-        id: String(it.id || `item_${Date.now()}_${idx + 1}`),
-        type: (String(it.type || 'image').toLowerCase() === 'video' ? 'video' : 'image') as 'image' | 'video',
-        url: String(it.url).trim(),
-        title: it.title ? String(it.title).trim() : '',
-        caption: it.caption ? String(it.caption).trim() : '',
-        imageSkipSeconds: Math.max(0, Math.min(120, Math.round(Number(it.imageSkipSeconds ?? 5) || 0))),
-        videoRequireHalfWatch: it.videoRequireHalfWatch !== false,
+    const validDisplayMode = new Set(['RANDOM', 'ALL', 'FIRST']);
+    const normalizeItems = (rawList: any[]) =>
+      rawList
+        .filter((it: any) => it && typeof it.url === 'string' && it.url.trim().length > 0)
+        .map((it: any, idx: number) => ({
+          id: String(it.id || `item_${Date.now()}_${idx + 1}`),
+          type: (String(it.type || 'image').toLowerCase() === 'video' ? 'video' : 'image') as 'image' | 'video',
+          url: String(it.url).trim(),
+          title: it.title ? String(it.title).trim() : '',
+          caption: it.caption ? String(it.caption).trim() : '',
+          imageSkipSeconds: Math.max(0, Math.min(120, Math.round(Number(it.imageSkipSeconds ?? 5) || 0))),
+          videoRequireHalfWatch: it.videoRequireHalfWatch !== false,
+          sortOrder: idx,
+        }));
+
+    const normalizePopup = (raw: any, idx: number) => {
+      const freq = String(raw?.showFrequency || prev.showFrequency).toUpperCase();
+      const theme = String(raw?.themeStyle || prev.themeStyle).toUpperCase();
+      const roles = Array.isArray(raw?.targetRoles)
+        ? raw.targetRoles.map((r: unknown) => String(r || '').trim().toUpperCase()).filter(Boolean)
+        : prev.targetRoles;
+      return {
+        id: String(raw?.id || `popup_${Date.now()}_${idx + 1}`),
+        enabled: raw?.enabled !== false,
+        title: String(raw?.title ?? prev.title).trim() || 'Welcome to NB Hub',
+        subtitle: String(raw?.subtitle ?? '').trim(),
+        ctaLabel: String(raw?.ctaLabel ?? prev.ctaLabel).trim() || 'Get Started',
+        ctaUrl: String(raw?.ctaUrl ?? '').trim(),
+        skipLabel: String(raw?.skipLabel ?? prev.skipLabel).trim() || 'Skip',
+        showFrequency: validFreq.has(freq) ? freq : 'ONCE_PER_SESSION',
+        targetRoles: roles.length > 0 ? roles : ['CP', 'CA', 'DSA', 'MEMBER'],
+        backdropDismissible: Boolean(raw?.backdropDismissible),
+        autoAdvanceImages: Boolean(raw?.autoAdvanceImages),
+        themeStyle: validTheme.has(theme) ? theme : 'LUXURY_DARK',
+        accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(raw?.accentColor || ''))
+          ? String(raw.accentColor)
+          : prev.accentColor,
         sortOrder: idx,
-      }));
+        items: normalizeItems(Array.isArray(raw?.items) ? raw.items : []),
+      };
+    };
+
+    const rawPopups = Array.isArray(input?.popups) ? input.popups : null;
+    const popups =
+      rawPopups && rawPopups.length > 0
+        ? rawPopups.map((p: any, idx: number) => normalizePopup(p, idx))
+        : [normalizePopup(input, 0)];
+    const first = popups[0];
+    const dm = String(input?.displayMode || prev.displayMode || 'ALL').toUpperCase();
 
     const next = {
       enabled: Boolean(input?.enabled),
-      title: String(input?.title ?? prev.title).trim() || 'Welcome to NB Hub',
-      subtitle: String(input?.subtitle ?? prev.subtitle).trim(),
-      ctaLabel: String(input?.ctaLabel ?? prev.ctaLabel).trim() || 'Get Started',
-      ctaUrl: String(input?.ctaUrl ?? '').trim(),
-      skipLabel: String(input?.skipLabel ?? prev.skipLabel).trim() || 'Skip',
-      showFrequency: validFreq.has(freq) ? freq : 'ONCE_PER_SESSION',
-      targetRoles: rawRoles.length > 0 ? rawRoles : ['CP', 'CA', 'DSA', 'MEMBER'],
-      backdropDismissible: Boolean(input?.backdropDismissible),
-      autoAdvanceImages: Boolean(input?.autoAdvanceImages),
-      themeStyle: validTheme.has(theme) ? theme : 'LUXURY_DARK',
-      accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(input?.accentColor || ''))
-        ? String(input.accentColor)
-        : prev.accentColor,
+      displayMode: validDisplayMode.has(dm) ? dm : 'ALL',
+      title: first.title,
+      subtitle: first.subtitle,
+      ctaLabel: first.ctaLabel,
+      ctaUrl: first.ctaUrl,
+      skipLabel: first.skipLabel,
+      showFrequency: first.showFrequency,
+      targetRoles: first.targetRoles,
+      backdropDismissible: first.backdropDismissible,
+      autoAdvanceImages: first.autoAdvanceImages,
+      themeStyle: first.themeStyle,
+      accentColor: first.accentColor,
       version: (Number(prev.version) || 1) + 1,
       updatedAt: new Date().toISOString(),
       updatedBy: updatedBy || 'NB Hub Admin',
-      items,
+      items: first.items,
+      popups,
     };
 
     await prisma.crmSetting.upsert({
@@ -822,7 +978,68 @@ export class HubApiService {
       create: {
         key: 'nb_hub_welcome_popup_config',
         value: JSON.stringify(next),
-        description: 'Configurable Welcome Popup (images, videos, skip timers, target roles) for NB Hub',
+        description: 'Configurable Welcome Popup (multi-popup, images, videos, skip timers, target roles) for NB Hub',
+        updatedBy: next.updatedBy,
+      },
+    });
+    return next;
+  }
+
+  async getHubVersionPolicy() {
+    const defaults = {
+      minVersion: '1.0.0',
+      maxVersion: '1.0.0',
+      updateUrlWeb: 'https://hub.nbsince1946.com',
+      updateUrlAndroid: '',
+      updateUrlIos: '',
+      updatedAt: null as string | null,
+      updatedBy: null as string | null,
+    };
+    try {
+      const row = await prisma.crmSetting.findUnique({
+        where: { key: 'nb_hub_version_policy' },
+      });
+      if (!row?.value) return defaults;
+      const parsed = JSON.parse(row.value);
+      return {
+        minVersion: String(parsed?.minVersion || defaults.minVersion).trim(),
+        maxVersion: String(parsed?.maxVersion || defaults.maxVersion).trim(),
+        updateUrlWeb: String(parsed?.updateUrlWeb ?? defaults.updateUrlWeb).trim(),
+        updateUrlAndroid: String(parsed?.updateUrlAndroid ?? '').trim(),
+        updateUrlIos: String(parsed?.updateUrlIos ?? '').trim(),
+        updatedAt: parsed?.updatedAt ? String(parsed.updatedAt) : null,
+        updatedBy: parsed?.updatedBy ? String(parsed.updatedBy) : null,
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  async setHubVersionPolicy(input: {
+    minVersion?: string;
+    maxVersion?: string;
+    updateUrlWeb?: string;
+    updateUrlAndroid?: string;
+    updateUrlIos?: string;
+    updatedBy?: string | null;
+  }) {
+    const prev = await this.getHubVersionPolicy();
+    const next = {
+      minVersion: String(input.minVersion ?? prev.minVersion).trim() || '1.0.0',
+      maxVersion: String(input.maxVersion ?? prev.maxVersion).trim() || '1.0.0',
+      updateUrlWeb: String(input.updateUrlWeb ?? prev.updateUrlWeb).trim(),
+      updateUrlAndroid: String(input.updateUrlAndroid ?? prev.updateUrlAndroid).trim(),
+      updateUrlIos: String(input.updateUrlIos ?? prev.updateUrlIos).trim(),
+      updatedAt: new Date().toISOString(),
+      updatedBy: input.updatedBy ?? 'Superadmin',
+    };
+    await prisma.crmSetting.upsert({
+      where: { key: 'nb_hub_version_policy' },
+      update: { value: JSON.stringify(next), updatedBy: next.updatedBy },
+      create: {
+        key: 'nb_hub_version_policy',
+        value: JSON.stringify(next),
+        description: 'NB Hub App version policy controlled by CRM Superadmin',
         updatedBy: next.updatedBy,
       },
     });
@@ -873,6 +1090,20 @@ export class HubApiService {
     scope?: string;
     includeAllStatuses?: boolean;
   }) {
+    const isUnfilteredAdmin =
+      !options?.partnerId &&
+      !options?.identifier &&
+      !options?.search?.trim() &&
+      !options?.scope &&
+      options?.includeAllStatuses !== false;
+
+    if (isUnfilteredAdmin) {
+      const cached = await this._redisGetJson<any[]>(HubApiService.REDIS_HIERARCHY_KEY);
+      if (cached && Array.isArray(cached)) {
+        return cached;
+      }
+    }
+
     let partners =
       options?.includeAllStatuses === false
         ? await this.listChannelPartners()
@@ -1095,7 +1326,7 @@ export class HubApiService {
       };
     };
 
-    return partners.map((partner) => {
+    const result = partners.map((partner) => {
       const currentClients: any[] = [];
       const transferredOutClients: any[] = [];
 
@@ -1284,6 +1515,10 @@ export class HubApiService {
         clients: allClients,
       };
     });
+    if (isUnfilteredAdmin) {
+      await this._redisSetJson(HubApiService.REDIS_HIERARCHY_KEY, result, 45);
+    }
+    return result;
   }
 }
 

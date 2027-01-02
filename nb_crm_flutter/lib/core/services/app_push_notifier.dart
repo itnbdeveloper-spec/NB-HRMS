@@ -12,6 +12,8 @@ class AppPushNotifier {
       FlutterLocalNotificationsPlugin();
   static bool _ready = false;
   static int _seq = 9000;
+  static final Map<String, DateTime> _recentShown = <String, DateTime>{};
+  static const Duration _dedupWindow = Duration(seconds: 10);
 
   static const _channelId = 'hrms_alerts';
   static const _channelName = 'HRMS Alerts';
@@ -85,6 +87,23 @@ class AppPushNotifier {
     String? payload,
   }) async {
     if (kIsWeb) return;
+    final trimmedTitle = title.trim();
+    final trimmedBody = body.trim();
+    if (trimmedTitle.isEmpty && trimmedBody.isEmpty) return;
+
+    final now = DateTime.now();
+    final dedupKey = '$trimmedTitle|$trimmedBody|${payload ?? ''}';
+    final lastShown = _recentShown[dedupKey];
+    if (lastShown != null && now.difference(lastShown) < _dedupWindow) {
+      return;
+    }
+    _recentShown[dedupKey] = now;
+    if (_recentShown.length > 50) {
+      _recentShown.removeWhere(
+        (_, shownAt) => now.difference(shownAt) >= _dedupWindow,
+      );
+    }
+
     try {
       await ensureInitialized();
       await _plugin.show(

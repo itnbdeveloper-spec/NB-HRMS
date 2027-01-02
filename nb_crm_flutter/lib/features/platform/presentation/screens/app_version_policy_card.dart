@@ -11,12 +11,14 @@ class AppVersionPolicyCard extends StatefulWidget {
     required this.borderColor,
     required this.textPrimary,
     required this.textSecondary,
+    this.isHub = false,
   });
 
   final Color surfaceColor;
   final Color borderColor;
   final Color textPrimary;
   final Color textSecondary;
+  final bool isHub;
 
   @override
   State<AppVersionPolicyCard> createState() => _AppVersionPolicyCardState();
@@ -50,7 +52,10 @@ class _AppVersionPolicyCardState extends State<AppVersionPolicyCard> {
 
   Future<void> _load() async {
     try {
-      final policy = await context.read<PlatformRepository>().getAppVersionPolicy();
+      final repo = context.read<PlatformRepository>();
+      final policy = widget.isHub
+          ? await repo.getHubVersionPolicy()
+          : await repo.getAppVersionPolicy();
       if (!mounted) return;
       _min.text = policy.minVersion;
       _max.text = policy.maxVersion;
@@ -76,13 +81,22 @@ class _AppVersionPolicyCardState extends State<AppVersionPolicyCard> {
       _error = null;
     });
     try {
-      final saved = await context.read<PlatformRepository>().saveAppVersionPolicy(
-            minVersion: _min.text.trim(),
-            maxVersion: _max.text.trim(),
-            updateUrlWeb: _web.text.trim(),
-            updateUrlAndroid: _android.text.trim(),
-            updateUrlIos: _ios.text.trim(),
-          );
+      final repo = context.read<PlatformRepository>();
+      final saved = widget.isHub
+          ? await repo.saveHubVersionPolicy(
+              minVersion: _min.text.trim(),
+              maxVersion: _max.text.trim(),
+              updateUrlWeb: _web.text.trim(),
+              updateUrlAndroid: _android.text.trim(),
+              updateUrlIos: _ios.text.trim(),
+            )
+          : await repo.saveAppVersionPolicy(
+              minVersion: _min.text.trim(),
+              maxVersion: _max.text.trim(),
+              updateUrlWeb: _web.text.trim(),
+              updateUrlAndroid: _android.text.trim(),
+              updateUrlIos: _ios.text.trim(),
+            );
       if (!mounted) return;
       _min.text = saved.minVersion;
       _max.text = saved.maxVersion;
@@ -91,7 +105,9 @@ class _AppVersionPolicyCardState extends State<AppVersionPolicyCard> {
       _ios.text = saved.updateUrlIos;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('App version policy saved')),
+        SnackBar(
+          content: Text(widget.isHub ? 'NB Hub version policy saved' : 'App version policy saved'),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -119,12 +135,14 @@ class _AppVersionPolicyCardState extends State<AppVersionPolicyCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'App version',
+                  widget.isHub ? 'NB Hub App version' : 'App version',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: widget.textPrimary),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Installed app is $kAppVersion. Below the minimum, people must update before they can continue. Below the latest version, they see a dismissible update notice each time they open the app. The Update button opens the link for the device they are using.',
+                  widget.isHub
+                      ? 'Controls NB Hub (Web, Android, iOS). Below minimum version, users must update before continuing. Below latest version, they see a dismissible update notice.'
+                      : 'Installed app is $kAppVersion. Below the minimum, people must update before they can continue. Below the latest version, they see a dismissible update notice each time they open the app. The Update button opens the link for the device they are using.',
                   style: TextStyle(fontSize: 13, height: 1.4, color: widget.textSecondary),
                 ),
                 const SizedBox(height: 16),

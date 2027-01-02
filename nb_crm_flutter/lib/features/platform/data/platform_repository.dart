@@ -314,6 +314,39 @@ class PlatformRepository {
     );
   }
 
+  Future<AppVersionPolicy> getHubVersionPolicy() async {
+    return _dio.getEnvelope<AppVersionPolicy>(
+      'platform/hub-version',
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid NB Hub version policy');
+        return AppVersionPolicy.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<AppVersionPolicy> saveHubVersionPolicy({
+    required String minVersion,
+    required String maxVersion,
+    required String updateUrlWeb,
+    required String updateUrlAndroid,
+    required String updateUrlIos,
+  }) async {
+    return _dio.putEnvelope<AppVersionPolicy>(
+      'platform/hub-version',
+      data: {
+        'minVersion': minVersion,
+        'maxVersion': maxVersion,
+        'updateUrlWeb': updateUrlWeb,
+        'updateUrlAndroid': updateUrlAndroid,
+        'updateUrlIos': updateUrlIos,
+      },
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid NB Hub version policy');
+        return AppVersionPolicy.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
   Future<List<CompanyPerson>> revokeCompanyAdmin(String companyId, int employeeId) async {
     return _dio.postEnvelope<List<CompanyPerson>>(
       'platform/companies/$companyId/people/$employeeId/revoke-admin',

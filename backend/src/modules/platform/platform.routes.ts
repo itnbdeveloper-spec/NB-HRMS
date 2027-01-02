@@ -394,6 +394,36 @@ platformRouter.put('/app-version', async (req: Request, res: Response) => {
 });
 
 /**
+ * NB Hub App release policy, controlled by CRM Superadmin.
+ */
+platformRouter.get('/hub-version', async (_req: Request, res: Response) => {
+  try {
+    const { hubApiService } = await import('../hub/hub.service');
+    const policy = await hubApiService.getHubVersionPolicy();
+    return res.json(ok(policy));
+  } catch (err: unknown) {
+    return res.status(500).json(fail(err instanceof Error ? err.message : 'Failed to load NB Hub version policy'));
+  }
+});
+
+platformRouter.put('/hub-version', async (req: Request, res: Response) => {
+  try {
+    const { hubApiService } = await import('../hub/hub.service');
+    const policy = await hubApiService.setHubVersionPolicy({
+      minVersion: req.body?.minVersion,
+      maxVersion: req.body?.maxVersion,
+      updateUrlWeb: req.body?.updateUrlWeb,
+      updateUrlAndroid: req.body?.updateUrlAndroid,
+      updateUrlIos: req.body?.updateUrlIos,
+      updatedBy: req.user?.id ?? null,
+    });
+    return res.json(ok(policy));
+  } catch (err: unknown) {
+    return res.status(400).json(fail(err instanceof Error ? err.message : 'Failed to save NB Hub version policy'));
+  }
+});
+
+/**
  * Modular Maintenance Policy.
  * Superadmin can put the whole system or specific modules (CRM, HRMS, ERP, COLLAB) under maintenance.
  */
