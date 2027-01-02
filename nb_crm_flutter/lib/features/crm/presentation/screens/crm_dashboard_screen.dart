@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/bloc/load_status.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/widgets/click_to_call_dial_dialog.dart';
+import '../../../../core/widgets/mobile_input_formatter.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../../core/tour/models/tour_models.dart';
@@ -708,7 +709,7 @@ class _CrmDashboardView extends StatelessWidget {
                             ),
                           ),
                           subtitle: Text(
-                            '${item.leadPhone ?? "No phone"} • Time: ${item.scheduledTime}${item.remarks != null ? " • ${item.remarks}" : ""}',
+                            '${displayCrmPhone(item.leadPhone, showFull: !(state.settings?.numberMaskingEnabled ?? false) || Permissions.canViewFullPhoneNumbers(auth.permissions, auth.user?.role))} • Time: ${item.scheduledTime}${item.remarks != null ? " • ${item.remarks}" : ""}',
                             style: TextStyle(fontSize: 12, color: textMuted),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

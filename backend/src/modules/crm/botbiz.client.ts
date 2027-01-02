@@ -66,6 +66,39 @@ export interface BotbizTemplate {
   raw?: any;
 }
 
+let cachedOutboundIp: { ip: string; at: number } | null = null;
+
+export async function getOutboundPublicIp(): Promise<string | null> {
+  if (cachedOutboundIp && Date.now() - cachedOutboundIp.at < 10 * 60 * 1000) {
+    return cachedOutboundIp.ip;
+  }
+  try {
+    const res = await fetch('https://api.ipify.org?format=json', {
+      signal: AbortSignal.timeout(4000),
+    });
+    const json: any = await res.json();
+    const ip = json?.ip ? String(json.ip).trim() : '';
+    if (ip) {
+      cachedOutboundIp = { ip, at: Date.now() };
+      return ip;
+    }
+  } catch {
+    // Keep the last known IP if the lookup fails.
+  }
+  return cachedOutboundIp?.ip || null;
+}
+
+export function isBotbizLocationDenied(message: unknown): boolean {
+  return /access denied from this location/i.test(String(message || ''));
+}
+
+export async function explainBotbizError(message: unknown): Promise<string> {
+  const raw = String(message || '').trim();
+  if (!isBotbizLocationDenied(raw)) return raw;
+  const ip = await getOutboundPublicIp();
+  return `BotBiz blocked this server IP${ip ? ` (${ip})` : ''}. Open BotBiz → Settings → Security → IP Manager, whitelist this IP for API access, then retry.`;
+}
+
 /** BotBiz documents status "1" as success. Null/empty wa_message_id must NOT count as success. */
 export function isBotbizSendSuccess(resJson: any, httpOk: boolean): boolean {
   if (!httpOk || !resJson || typeof resJson !== 'object') return false;
@@ -295,7 +328,9 @@ export class BotBizApiClient {
 
       let errorMessage: string | undefined;
       if (!isSuccess) {
-        if (response.status === 403) {
+        if (isBotbizLocationDenied(resJson.message || resJson.error || rawText)) {
+          errorMessage = await explainBotbizError(resJson.message || resJson.error || rawText);
+        } else if (response.status === 403) {
           errorMessage =
             'BotBiz API 403 Access Denied: Token lacks permission or is invalid.';
         } else if (response.status === 401) {
@@ -389,7 +424,9 @@ export class BotBizApiClient {
 
       if (!response.ok) {
         let errDesc = `HTTP ${response.status}`;
-        if (response.status === 403) {
+        if (isBotbizLocationDenied(resJson.message || rawText)) {
+          errDesc = await explainBotbizError(resJson.message || rawText);
+        } else if (response.status === 403) {
           errDesc =
             '403 Access Denied: BotBiz API Token permission restricted or invalid.';
         } else if (response.status === 401) {
@@ -399,7 +436,9 @@ export class BotBizApiClient {
           success: false,
           templates: [],
           httpStatus: response.status,
-          error: `${errDesc} - ${resJson.message || rawText.slice(0, 150)}`,
+          error: isBotbizLocationDenied(resJson.message || rawText)
+            ? errDesc
+            : `${errDesc} - ${resJson.message || rawText.slice(0, 150)}`,
           raw: resJson,
         };
       }
@@ -1055,7 +1094,9 @@ export class BotBizApiClient {
         httpStatus: response.status,
         error: isSuccess
           ? undefined
-          : resJson.message || resJson.error || `HTTP ${response.status}: BotBiz did not confirm delivery`,
+          : await explainBotbizError(
+              resJson.message || resJson.error || `HTTP ${response.status}: BotBiz did not confirm delivery`,
+            ),
       };
     } catch (err: any) {
       clearTimeout(timer);
@@ -1095,6 +1136,15 @@ export class BotBizApiClient {
           statusCode: res.httpStatus || 200,
           message: `BotBiz connection verified! Successfully retrieved ${res.templates.length} templates.`,
           details: { templateCount: res.templates.length },
+        };
+      }
+
+      if (isBotbizLocationDenied(res.error)) {
+        return {
+          connected: false,
+          statusCode: res.httpStatus || 403,
+          message: await explainBotbizError(res.error),
+          details: res.error,
         };
       }
 

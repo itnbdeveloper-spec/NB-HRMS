@@ -1706,24 +1706,82 @@ export const crmService = {
   // Leads Management (Campaign-Scoped)
   // ---------------------------------------------------------------------------
   /**
-   * True when CRM Settings masking is ON and the user is not Admin /
-   * CRM_VIEW_PHONE_NUMBERS. Used to redact phones in API responses only.
+   * True when CRM Settings masking is ON and the user does not have
+   * CRM_VIEW_PHONE_NUMBERS on the RBAC matrix. Admin role is not a bypass.
    */
   async shouldMaskPhones(opts: {
     role?: string | null;
     permissions?: Record<string, string[]> | null;
     scope?: string;
   }): Promise<boolean> {
-    if (isAdminRole(opts.role)) return false;
-    const roleUpper = String(opts.role ?? '').toUpperCase();
-    if (['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'ITADMIN'].some((r) => roleUpper.includes(r))) {
-      return false;
-    }
     const settings = await this.getSettings(opts.scope || 'NB_DEVELOPER');
     if (String(settings.crm_number_masking_enabled) !== 'true') return false;
     const phoneActions = opts.permissions?.['CRM_VIEW_PHONE_NUMBERS'] ?? [];
     if (phoneActions.includes('READ') || phoneActions.includes('WRITE')) return false;
     return true;
+  },
+
+  /**
+   * Turning masking on hides numbers for everyone. Full-number access is then
+   * granted only from the RBAC matrix (role or employee override).
+   */
+  async revokeFullPhoneNumberAccess() {
+    const moduleKey = 'CRM_VIEW_PHONE_NUMBERS';
+    const roleRows = await prisma.rolePermission.findMany({
+      where: { moduleKey },
+      select: { roleId: true },
+    });
+    await prisma.rolePermission.updateMany({
+      where: { moduleKey },
+      data: {
+        canRead: false,
+        canWrite: false,
+        canApprove: false,
+        canDelete: false,
+        canExport: false,
+        canAssign: false,
+        canConfig: false,
+      },
+    });
+    await prisma.organizationAdminPermission.updateMany({
+      where: { moduleKey },
+      data: {
+        canRead: false,
+        canWrite: false,
+        canApprove: false,
+        canDelete: false,
+        canExport: false,
+        canAssign: false,
+        canConfig: false,
+      },
+    });
+    const allowUsers = await prisma.userPermission.findMany({
+      where: {
+        moduleKey,
+        OR: [{ readEffect: 'ALLOW' }, { writeEffect: 'ALLOW' }],
+      },
+      select: { userId: true },
+    });
+    await prisma.userPermission.updateMany({
+      where: { moduleKey, readEffect: 'ALLOW' },
+      data: { readEffect: 'INHERIT' },
+    });
+    await prisma.userPermission.updateMany({
+      where: { moduleKey, writeEffect: 'ALLOW' },
+      data: { writeEffect: 'INHERIT' },
+    });
+
+    const { notifyRolePermissionsUpdated, notifyUserPermissionsUpdated } = await import(
+      '../user-management/permission.service'
+    );
+    const roleIds = [...new Set(roleRows.map((r) => r.roleId))];
+    for (const roleId of roleIds) {
+      await notifyRolePermissionsUpdated(roleId, moduleKey);
+    }
+    const userIds = [...new Set(allowUsers.map((u) => u.userId))];
+    for (const userId of userIds) {
+      await notifyUserPermissionsUpdated(userId, moduleKey);
+    }
   },
 
   /** Prisma filter: lead is Channel Partner (CP) sourced / referenced */
@@ -5778,7 +5836,13 @@ export const crmService = {
     });
   },
 
-  async getDueFollowUpReminders(params: { employeeId?: number | null; scope?: string; isAdmin?: boolean }) {
+  async getDueFollowUpReminders(params: {
+    employeeId?: number | null;
+    scope?: string;
+    isAdmin?: boolean;
+    role?: string | null;
+    permissions?: Record<string, string[]> | null;
+  }) {
     const IST_OFFSET_MS = 330 * 60 * 1000;
     const nowMs = Date.now();
     const lookback = new Date(nowMs - 36 * 60 * 60 * 1000);
@@ -5822,7 +5886,7 @@ export const crmService = {
       take: 30,
     });
 
-    return rows
+    const due = rows
       .map((fu) => {
         const d = new Date(fu.scheduledDate);
         const rawTime = String(fu.scheduledTime || '10:00').trim().toUpperCase();
@@ -5853,6 +5917,14 @@ export const crmService = {
         };
       })
       .filter((fu) => fu.isDue);
+
+    const maskPhones = await this.shouldMaskPhones({
+      role: params.role,
+      permissions: params.permissions,
+      scope: params.scope || 'NB_DEVELOPER',
+    });
+    if (!maskPhones) return due;
+    return due.map((fu) => maskLeadPhones(fu as any));
   },
 
   // ---------------------------------------------------------------------------
@@ -6851,6 +6923,14 @@ export const crmService = {
       delete (dto as any)[alias];
     }
 
+    const maskingKey = isFinserve ? 'finserve_crm_number_masking_enabled' : 'crm_number_masking_enabled';
+    const incomingMasking = (dto as any).crm_number_masking_enabled;
+    let maskingTurnedOn = false;
+    if (incomingMasking !== undefined) {
+      const previous = await prisma.crmSetting.findUnique({ where: { key: maskingKey } });
+      maskingTurnedOn = String(incomingMasking) === 'true' && String(previous?.value ?? 'false') !== 'true';
+    }
+
     const entries = Object.entries(dto);
     for (const [key, value] of entries) {
       if (value !== undefined) {
@@ -6889,6 +6969,10 @@ export const crmService = {
           },
         });
       }
+    }
+
+    if (maskingTurnedOn) {
+      await this.revokeFullPhoneNumberAccess();
     }
 
     return this.getSettings(scope);
@@ -8787,12 +8871,15 @@ export const crmService = {
 
     if (!payload.message && !payload.templateId) throw new Error('Message content or Template ID is required');
 
-    // Resolve target recipient phone (from payload, variables, or lead record)
-    const recipientPhone =
+    // Resolve target recipient phone (from payload, variables, or lead record).
+    // Masked UI values contain '*' and must not be sent to BotBiz.
+    const looksMasked = (value?: string | null) => String(value || '').includes('*');
+    const rawRecipient =
       (payload.phone && String(payload.phone).trim()) ||
       (payload.variables?.phone && String(payload.variables.phone).trim()) ||
       (payload.variables?.number && String(payload.variables.number).trim()) ||
       lead.phone;
+    const recipientPhone = looksMasked(rawRecipient) ? lead.phone : rawRecipient;
 
     // Resolve dynamic lead variables for BotBiz template (name, phone, date, time, calendar_link, etc.)
     const config = await whatsappService.getRawConfig(leadScope);
@@ -8952,7 +9039,12 @@ export const crmService = {
     };
   },
 
-  async getVirtualBuilding(projectId: string, towerId: string, scope = 'NB_DEVELOPER') {
+  async getVirtualBuilding(
+    projectId: string,
+    towerId: string,
+    scope = 'NB_DEVELOPER',
+    viewer?: { role?: string | null; permissions?: Record<string, string[]> | null },
+  ) {
     const project = await prisma.erpProject.findUnique({
       where: { id: projectId },
       select: { id: true, name: true, projectNo: true, address: true },
@@ -9185,6 +9277,25 @@ export const crmService = {
         units,
       };
     });
+
+    const maskPhones = await this.shouldMaskPhones({
+      role: viewer?.role,
+      permissions: viewer?.permissions,
+      scope,
+    });
+    if (maskPhones) {
+      for (const unit of enrichedUnits) {
+        for (const visitor of unit.visitors) {
+          visitor.leadPhone = maskPhoneNumber(visitor.leadPhone);
+        }
+        if (unit.heldBy && typeof unit.heldBy.phone === 'string') {
+          unit.heldBy.phone = maskPhoneNumber(unit.heldBy.phone);
+        }
+        if (unit.bookedBy && typeof unit.bookedBy.phone === 'string') {
+          unit.bookedBy.phone = maskPhoneNumber(unit.bookedBy.phone);
+        }
+      }
+    }
 
     const totalUnits = enrichedUnits.length;
     const availableCount = enrichedUnits.filter((u) => u.statusCode === 'AVAILABLE').length;
@@ -10500,6 +10611,8 @@ export const crmService = {
     toDate?: string;
     page?: number;
     limit?: number;
+    userRole?: string;
+    userPermissions?: Record<string, string[]>;
   }) {
     const scope = query.scope && query.scope !== 'ALL' ? query.scope : undefined;
     const page = Math.max(1, Number(query.page) || 1);
@@ -10743,6 +10856,13 @@ export const crmService = {
       }))
       .sort((a, b) => b.count - a.count);
 
+    const maskPhones = await this.shouldMaskPhones({
+      role: query.userRole,
+      permissions: query.userPermissions,
+      scope: scope || 'NB_DEVELOPER',
+    });
+    const visibleItems = maskPhones ? items.map((item) => maskLeadPhones(item as any)) : items;
+
     return {
       summary: {
         totalLeads: totalAll,
@@ -10754,7 +10874,7 @@ export const crmService = {
         byCampaign,
         byTelecaller,
       },
-      items,
+      items: visibleItems,
       total: totalFiltered,
       page,
       limit,
@@ -10834,6 +10954,14 @@ export const crmService = {
         }
         if (!allowCpViewer) throw new Error('Lead not found');
       }
+    }
+    if (viewer) {
+      const maskPhones = await this.shouldMaskPhones({
+        role: viewer.role,
+        permissions: viewer.permissions,
+        scope: lead.scope || 'NB_DEVELOPER',
+      });
+      if (maskPhones) return maskLeadPhones(lead as any);
     }
     return lead;
   },

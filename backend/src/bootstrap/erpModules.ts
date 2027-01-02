@@ -159,7 +159,7 @@ export const SYSTEM_SUBMODULES: SystemSubmoduleDef[] = [
     key: 'CRM_VIEW_PHONE_NUMBERS',
     name: 'Allow See Full Phone Numbers',
     description:
-      'When CRM number masking is enabled in Settings, roles with this permission can still see full lead phone numbers',
+      'Yes: see full lead phone numbers while CRM number masking is on. Grant this from the RBAC matrix. Admin role does not bypass masking.',
     category: 'CRM',
     sortOrder: 10,
   },
@@ -677,6 +677,23 @@ export async function ensureErpModulePermissions(options?: {
   for (const role of [superAdminRole, ...elevated]) {
     for (const moduleKey of allKeys) {
       if (moduleKey === 'CRM_VIEW_ALL_LEADS' && role.id !== superAdminRole.id) {
+        await prisma.rolePermission.upsert({
+          where: { roleId_moduleKey: { roleId: role.id, moduleKey } },
+          update: {},
+          create: {
+            roleId: role.id,
+            moduleKey,
+            canRead: false,
+            canWrite: false,
+            canApprove: false,
+            canDelete: false,
+            canExport: false,
+          },
+        });
+        continue;
+      }
+      // Full phones are granted only from the RBAC matrix. Do not re-enable on boot.
+      if (moduleKey === 'CRM_VIEW_PHONE_NUMBERS') {
         await prisma.rolePermission.upsert({
           where: { roleId_moduleKey: { roleId: role.id, moduleKey } },
           update: {},

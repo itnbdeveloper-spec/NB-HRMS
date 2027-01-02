@@ -125,6 +125,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   String? _focusLeadId;
   bool _focusLeadHandled = false;
   String _prospectFilter = 'ALL';
+  /// null = all telecallers, -1 = unassigned, otherwise employee id.
+  int? _telecallerFilterId;
   bool _isFullScreenActive = false;
   bool? _cardViewPreference;
 
@@ -234,6 +236,26 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         bloc.add(const CrmLeadsCallLogsFilterChanged());
       }
     }
+  }
+
+  Map<int, String> _telecallerFilterNames(List<CrmSalesUser> salesUsers, List<CrmLead> leads) {
+    final names = <int, String>{};
+    for (final user in salesUsers) {
+      final name = user.fullName.trim();
+      if (user.employeeId > 0 && name.isNotEmpty) names[user.employeeId] = name;
+    }
+    for (final lead in leads) {
+      final id = lead.telecallerId;
+      final name = (lead.telecallerName ?? '').trim();
+      if (id != null && id > 0 && name.isNotEmpty) names.putIfAbsent(id, () => name);
+    }
+    return names;
+  }
+
+  bool _leadMatchesTelecallerFilter(CrmLead lead) {
+    if (_telecallerFilterId == null) return true;
+    if (_telecallerFilterId == -1) return lead.telecallerId == null;
+    return lead.telecallerId == _telecallerFilterId;
   }
 
   bool _isTelecallerUser() {
@@ -664,6 +686,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         if (l.createdAt.isAfter(end)) return false;
       }
       if (!crmProspectMatches(l.prospect, _prospectFilter)) return false;
+      if (canSeeAllLeads && !_leadMatchesTelecallerFilter(l)) return false;
       if (!canSeeAllLeads) {
         final personallyMine = userEmployeeId != null &&
             (l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId);
@@ -713,6 +736,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             textMuted: textMuted,
             primaryColor: primaryColor,
             isItAdminEmp1: isItAdminEmp1,
+            canSeeAllLeads: canSeeAllLeads,
           ),
           const SizedBox(height: 12),
           if (isAdmin && _bulkTransferSelectedIds.isNotEmpty) ...[
@@ -879,6 +903,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     required Color textMuted,
     required Color primaryColor,
     bool isItAdminEmp1 = false,
+    bool canSeeAllLeads = false,
   }) {
     final projects = state.projects;
     final selectedProjectId = state.selectedProjectId;
@@ -1162,6 +1187,67 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       if (val != null) {
                         context.read<CrmLeadsBloc>().add(CrmLeadsStatusFilterChanged(val));
                       }
+                    },
+                  );
+                }
+
+                Widget buildTelecallerFilter() {
+                  final names = _telecallerFilterNames(salesUsers, leads);
+                  final ids = names.keys.toList()
+                    ..sort((a, b) => names[a]!.toLowerCase().compareTo(names[b]!.toLowerCase()));
+                  final current = _telecallerFilterId;
+                  final selected = current == null
+                      ? 'ALL'
+                      : (current == -1 ? 'UNASSIGNED' : current.toString());
+                  final valid = selected == 'ALL' ||
+                      selected == 'UNASSIGNED' ||
+                      ids.any((id) => id.toString() == selected);
+                  return NbDropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: valid ? selected : 'ALL',
+                    dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
+                    decoration: filterDecoration(
+                      prefixIcon: Icon(Icons.support_agent_rounded, size: 18, color: primaryColor),
+                      hint: 'Telecaller',
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text(
+                          'All Telecallers',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : const Color(0xFF1E293B),
+                          ),
+                        ),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'UNASSIGNED',
+                        child: Text('Unassigned', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5)),
+                      ),
+                      ...ids.map(
+                        (id) => DropdownMenuItem(
+                          value: id.toString(),
+                          child: Text(
+                            names[id]!,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, color: isDark ? Colors.white : const Color(0xFF1E293B)),
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        if (val == null || val == 'ALL') {
+                          _telecallerFilterId = null;
+                        } else if (val == 'UNASSIGNED') {
+                          _telecallerFilterId = -1;
+                        } else {
+                          _telecallerFilterId = int.tryParse(val);
+                        }
+                      });
                     },
                   );
                 }
@@ -1761,6 +1847,11 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       width: 155,
                       child: buildStatusFilter(),
                     ),
+                    if (canSeeAllLeads)
+                      SizedBox(
+                        width: 190,
+                        child: buildTelecallerFilter(),
+                      ),
                     buildDateFilterBar(),
                   ],
                 ),
@@ -15416,6 +15507,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
     if (state.selectedCampaignId != null && state.selectedCampaignId != 'ALL') count++;
     if (state.statusFilter != 'ALL') count++;
     if (widget.parentState._prospectFilter != 'ALL') count++;
+    if (widget.parentState._telecallerFilterId != null) count++;
     if (state.datePreset != 'all' || state.fromDate != null || state.toDate != null) count++;
     if (state.search.isNotEmpty) count++;
     return count;
@@ -15440,7 +15532,10 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
     bloc.add(const CrmLeadsCampaignSelected(null));
     bloc.add(const CrmLeadsStatusFilterChanged('ALL'));
     bloc.add(const CrmLeadsDateFilterChanged(datePreset: 'all'));
-    widget.parentState.setState(() => widget.parentState._prospectFilter = 'ALL');
+    widget.parentState.setState(() {
+      widget.parentState._prospectFilter = 'ALL';
+      widget.parentState._telecallerFilterId = null;
+    });
     setState(() {});
   }
 
@@ -15546,6 +15641,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
             if (l.createdAt.isAfter(end)) return false;
           }
           if (!crmProspectMatches(l.prospect, widget.parentState._prospectFilter)) return false;
+          if (canSeeAllLeads && !widget.parentState._leadMatchesTelecallerFilter(l)) return false;
           if (!canSeeAllLeads) {
             final personallyMine = userEmployeeId != null &&
                 (l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId);
@@ -16021,6 +16117,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
                                           campaigns: campaigns,
                                           selectedCampaignId: selectedCampaignId,
                                           isAdmin: isAdmin,
+                                          canSeeAllLeads: canSeeAllLeads,
                                           canWrite: canWrite,
                                           userEmployeeId: userEmployeeId,
                                           isExcelAssigned: isExcelAssigned,
@@ -16075,6 +16172,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
                                         campaigns: campaigns,
                                         selectedCampaignId: selectedCampaignId,
                                         isAdmin: isAdmin,
+                                        canSeeAllLeads: canSeeAllLeads,
                                         canWrite: canWrite,
                                         userEmployeeId: userEmployeeId,
                                         isExcelAssigned: isExcelAssigned,
@@ -16115,6 +16213,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
     required List<CrmCampaign> campaigns,
     required String? selectedCampaignId,
     required bool isAdmin,
+    required bool canSeeAllLeads,
     required bool canWrite,
     required int? userEmployeeId,
     required bool isExcelAssigned,
@@ -16341,6 +16440,56 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
                   if (val != null) context.read<CrmLeadsBloc>().add(CrmLeadsStatusFilterChanged(val));
                 },
               ),
+              if (canSeeAllLeads) ...[
+                const SizedBox(height: 16),
+                const Text('Telecaller', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Builder(
+                  builder: (context) {
+                    final names = widget.parentState._telecallerFilterNames(state.salesUsers, leads);
+                    final ids = names.keys.toList()
+                      ..sort((a, b) => names[a]!.toLowerCase().compareTo(names[b]!.toLowerCase()));
+                    final current = widget.parentState._telecallerFilterId;
+                    final selected = current == null
+                        ? 'ALL'
+                        : (current == -1 ? 'UNASSIGNED' : current.toString());
+                    final valid = selected == 'ALL' ||
+                        selected == 'UNASSIGNED' ||
+                        ids.any((id) => id.toString() == selected);
+                    return NbDropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: valid ? selected : 'ALL',
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: borderColor)),
+                      ),
+                      items: [
+                        const DropdownMenuItem(value: 'ALL', child: Text('All Telecallers', style: TextStyle(fontSize: 13))),
+                        const DropdownMenuItem(value: 'UNASSIGNED', child: Text('Unassigned', style: TextStyle(fontSize: 13))),
+                        ...ids.map(
+                          (id) => DropdownMenuItem(
+                            value: id.toString(),
+                            child: Text(names[id]!, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        widget.parentState.setState(() {
+                          if (val == null || val == 'ALL') {
+                            widget.parentState._telecallerFilterId = null;
+                          } else if (val == 'UNASSIGNED') {
+                            widget.parentState._telecallerFilterId = -1;
+                          } else {
+                            widget.parentState._telecallerFilterId = int.tryParse(val);
+                          }
+                        });
+                        setState(() {});
+                      },
+                    );
+                  },
+                ),
+              ],
               const SizedBox(height: 16),
               Divider(height: 1, color: borderColor),
               const SizedBox(height: 16),

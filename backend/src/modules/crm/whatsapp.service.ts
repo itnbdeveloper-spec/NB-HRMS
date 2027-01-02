@@ -3,6 +3,7 @@ import {
   BotBizApiClient,
   BotbizTemplate,
   BotbizTemplateStatusResponse,
+  getOutboundPublicIp,
 } from './botbiz.client';
 import {
   BOTBIZ_LEGACY_TOWER_PDF,
@@ -52,6 +53,7 @@ export interface CrmWhatsappConfig {
   connectionStatus: ConnectionStatusType;
   lastVerifiedAt?: string;
   lastVerificationResult?: string;
+  outboundIp?: string | null;
   triggers: CrmWhatsappTrigger[];
 }
 
@@ -701,6 +703,7 @@ export class WhatsappService {
       connectionStatus,
       lastVerifiedAt: raw.lastVerifiedAt,
       lastVerificationResult: raw.lastVerificationResult,
+      outboundIp: await getOutboundPublicIp(),
       triggers: raw.triggers,
     };
   }

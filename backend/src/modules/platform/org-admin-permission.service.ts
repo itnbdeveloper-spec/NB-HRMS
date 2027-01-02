@@ -347,13 +347,25 @@ export const orgAdminPermissionService = {
       const category = inferCategory(mod.key, mod.category);
       if (!isCategoryLicensed(category, enabledModules)) continue;
 
+      const seedFlags = mod.key === 'CRM_VIEW_PHONE_NUMBERS'
+        ? {
+            canRead: false,
+            canWrite: false,
+            canApprove: false,
+            canDelete: false,
+            canExport: false,
+            canAssign: false,
+            canConfig: false,
+          }
+        : FULL;
+
       await prisma.organizationAdminPermission.upsert({
         where: { organizationId_moduleKey: { organizationId, moduleKey: mod.key } },
         update: {},
         create: {
           organizationId,
           moduleKey: mod.key,
-          ...FULL,
+          ...seedFlags,
           employeeViewScope: mod.key === 'PERSONAL_INFO' ? 'UNIVERSITY' : 'NONE',
           updatedBy: creatorId ?? null,
         },

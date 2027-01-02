@@ -155,7 +155,7 @@ export interface UpdateCrmSettingsDto {
   webhook_assigned_telecaller_ids?: string | number[];
   /** Google Ads campaign desk (separate from Meta) */
   google_assigned_telecaller_ids?: string | number[];
-  /** When true, mask lead phones unless admin or CRM_VIEW_PHONE_NUMBERS */
+  /** When true, mask lead phones unless the RBAC matrix grants CRM_VIEW_PHONE_NUMBERS */
   crm_number_masking_enabled?: string | boolean;
   max_telecaller_active_workload?: number | string;
   telecaller_max_workload_map?: string | Record<string, number>;

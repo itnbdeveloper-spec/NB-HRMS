@@ -2658,6 +2658,7 @@ class CrmWhatsappConfig {
     this.connectionStatus = 'NOT_CONFIGURED',
     this.lastVerifiedAt,
     this.lastVerificationResult,
+    this.outboundIp,
     required this.triggers,
   });
 
@@ -2676,6 +2677,7 @@ class CrmWhatsappConfig {
   final String connectionStatus; // 'NOT_CONFIGURED' | 'CONFIGURED_UNVERIFIED' | 'CONNECTED_VERIFIED'
   final String? lastVerifiedAt;
   final String? lastVerificationResult;
+  final String? outboundIp;
   final List<CrmWhatsappTrigger> triggers;
 
   CrmWhatsappConfig copyWith({
@@ -2694,6 +2696,7 @@ class CrmWhatsappConfig {
     String? connectionStatus,
     String? lastVerifiedAt,
     String? lastVerificationResult,
+    String? outboundIp,
     List<CrmWhatsappTrigger>? triggers,
   }) {
     return CrmWhatsappConfig(
@@ -2712,6 +2715,7 @@ class CrmWhatsappConfig {
       connectionStatus: connectionStatus ?? this.connectionStatus,
       lastVerifiedAt: lastVerifiedAt ?? this.lastVerifiedAt,
       lastVerificationResult: lastVerificationResult ?? this.lastVerificationResult,
+      outboundIp: outboundIp ?? this.outboundIp,
       triggers: triggers ?? this.triggers,
     );
   }
@@ -2742,6 +2746,7 @@ class CrmWhatsappConfig {
       connectionStatus: json['connectionStatus']?.toString() ?? 'NOT_CONFIGURED',
       lastVerifiedAt: json['lastVerifiedAt']?.toString(),
       lastVerificationResult: json['lastVerificationResult']?.toString(),
+      outboundIp: json['outboundIp']?.toString(),
       triggers: list,
     );
   }

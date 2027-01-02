@@ -36,6 +36,7 @@ class _CrmWhatsappSettingsWidgetState extends State<CrmWhatsappSettingsWidget> {
   bool _isSyncingTemplates = false;
   String? _testStatusMessage;
   bool? _testSuccess;
+  String? _outboundIp;
 
   // Master Settings
   bool _automationEnabled = true;
@@ -148,6 +149,7 @@ class _CrmWhatsappSettingsWidgetState extends State<CrmWhatsappSettingsWidget> {
         _automationEnabled = config.enabled;
         _provider = config.provider.isNotEmpty ? config.provider : 'botbiz';
         _connectionStatus = config.connectionStatus;
+        _outboundIp = (config.outboundIp ?? '').trim().isEmpty ? null : config.outboundIp!.trim();
         _hasSavedApiKey = config.hasApiKey;
         _apiKeyController.clear();
         _apiBaseController.text = config.apiBase.isNotEmpty
@@ -940,6 +942,26 @@ class _CrmWhatsappSettingsWidgetState extends State<CrmWhatsappSettingsWidget> {
             'Connect your BotBiz WhatsApp Business API account. Tokens are securely stored and masked.',
             style: TextStyle(fontSize: 12, color: widget.textMuted),
           ),
+          if (_outboundIp != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEA580C).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFEA580C).withValues(alpha: 0.28)),
+              ),
+              child: Text(
+                'This server sends WhatsApp from IP $_outboundIp. If BotBiz says “Access denied from this location”, open BotBiz → Settings → Security → IP Manager and whitelist this IP for API access.',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: widget.isDark ? Colors.white70 : const Color(0xFF9A3412),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
 
           // Diagnostic helper banner

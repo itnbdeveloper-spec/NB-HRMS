@@ -108,6 +108,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
   final Set<String> _selectedIds = {};
 
   bool _showCharts = true;
+  bool _numberMaskingEnabled = false;
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -115,8 +116,25 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
     super.initState();
     _fetchCampaigns();
     _fetchSalesUsers();
+    _loadNumberMaskingSetting();
     _fetchData();
   }
+
+  Future<void> _loadNumberMaskingSetting() async {
+    try {
+      final settings = await context.read<CrmRepository>().getSettings();
+      if (mounted) setState(() => _numberMaskingEnabled = settings.numberMaskingEnabled);
+    } catch (_) {}
+  }
+
+  bool _showFullPhoneNumbers() {
+    final auth = context.read<AuthBloc>().state;
+    return !_numberMaskingEnabled ||
+        Permissions.canViewFullPhoneNumbers(auth.permissions, auth.user?.role);
+  }
+
+  String _displayPhone(String? phone) =>
+      displayCrmPhone(phone, showFull: _showFullPhoneNumbers());
 
   Future<void> _fetchSalesUsers() async {
     try {
@@ -2349,7 +2367,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               SelectableText(
-                lead.phone.isNotEmpty ? lead.phone : 'No Phone',
+                lead.phone.isNotEmpty ? _displayPhone(lead.phone) : 'No Phone',
                 style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
               ),
               const SizedBox(width: 4),
@@ -2491,7 +2509,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                   if (val == 'assign') {
                     _showAssignDialog(lead);
                   } else if (val == 'copy') {
-                    _copyPhone(lead.phone);
+                    _copyPhone(_displayPhone(lead.phone));
                   } else if (val == 'bin') {
                     _handleMoveToBin(lead);
                   } else if (val == 'restore') {
@@ -2603,7 +2621,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
               children: [
                 Icon(Icons.phone_rounded, size: 12, color: textMuted),
                 const SizedBox(width: 4),
-                Text(lead.phone, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                Text(_displayPhone(lead.phone), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 if (lead.isDeleted)
                   _buildStatusBadge(lead.status)

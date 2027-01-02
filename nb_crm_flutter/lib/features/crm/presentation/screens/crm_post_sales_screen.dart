@@ -30,12 +30,27 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
   String? _error;
   CrmLead? _selected;
   String _prospectFilter = 'ALL';
+  bool _numberMaskingEnabled = false;
 
   @override
   void initState() {
     super.initState();
     CrmRepository.crmScopeNotifier.addListener(_onScopeChanged);
+    _loadNumberMaskingSetting();
     _load();
+  }
+
+  Future<void> _loadNumberMaskingSetting() async {
+    try {
+      final settings = await context.read<CrmRepository>().getSettings();
+      if (mounted) setState(() => _numberMaskingEnabled = settings.numberMaskingEnabled);
+    } catch (_) {}
+  }
+
+  bool _showFullPhoneNumbers() {
+    final auth = context.read<AuthBloc>().state;
+    return !_numberMaskingEnabled ||
+        Permissions.canViewFullPhoneNumbers(auth.permissions, auth.user?.role);
   }
 
   @override
@@ -147,6 +162,7 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
                                   : _BookingDetailPanel(
                                       lead: _selected!,
                                       canWrite: canWrite,
+                                      showFullPhone: _showFullPhoneNumbers(),
                                       cardBg: cardBg,
                                       borderColor: borderColor,
                                       textMuted: textMuted,
@@ -173,6 +189,7 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
                                   child: _BookingDetailPanel(
                                     lead: _selected!,
                                     canWrite: canWrite,
+                                    showFullPhone: _showFullPhoneNumbers(),
                                     cardBg: cardBg,
                                     borderColor: borderColor,
                                     textMuted: textMuted,
@@ -286,7 +303,7 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                displayCrmPhone(lead.phone, showFull: true),
+                                displayCrmPhone(lead.phone, showFull: _showFullPhoneNumbers()),
                                 style: TextStyle(fontSize: 12, color: textMuted),
                               ),
                               if (unit != null || project != null) ...[
@@ -370,6 +387,7 @@ class _BookingDetailPanel extends StatefulWidget {
   const _BookingDetailPanel({
     required this.lead,
     required this.canWrite,
+    required this.showFullPhone,
     required this.cardBg,
     required this.borderColor,
     required this.textMuted,
@@ -378,6 +396,7 @@ class _BookingDetailPanel extends StatefulWidget {
 
   final CrmLead lead;
   final bool canWrite;
+  final bool showFullPhone;
   final Color cardBg;
   final Color borderColor;
   final Color textMuted;
@@ -538,7 +557,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
           ),
           const SizedBox(height: 6),
           Text(
-            '${displayCrmPhone(widget.lead.phone, showFull: true)} · Telecaller: ${widget.lead.telecallerName ?? '—'} · Sales: ${widget.lead.assignedToName ?? '—'}',
+            '${displayCrmPhone(widget.lead.phone, showFull: widget.showFullPhone)} · Telecaller: ${widget.lead.telecallerName ?? '—'} · Sales: ${widget.lead.assignedToName ?? '—'}',
             style: TextStyle(fontSize: 13, color: widget.textMuted),
           ),
           if (bookingAt != null) ...[
@@ -553,7 +572,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
           const SizedBox(height: 8),
           _infoGrid([
             ('Customer', widget.lead.name),
-            ('Phone', displayCrmPhone(widget.lead.phone, showFull: true)),
+            ('Phone', displayCrmPhone(widget.lead.phone, showFull: widget.showFullPhone)),
             ('Email', snap?['clientEmail']?.toString().isNotEmpty == true ? snap!['clientEmail'].toString() : '—'),
             ('Approach / Source', _approach),
             if (widget.lead.referenceType != null || widget.lead.referenceName != null)

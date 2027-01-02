@@ -404,10 +404,11 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             elevation: 0,
             scrolledUnderElevation: 0,
             bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(52),
+              preferredSize: const Size.fromHeight(58),
               child: TourTarget(
                 id: TourIds.step('crm.settings', 2),
                 child: Container(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                   decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(color: borderColor.withValues(alpha: 0.9)),
@@ -417,13 +418,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                     controller: _tabController,
                     isScrollable: true,
                     tabAlignment: TabAlignment.start,
-                    indicatorSize: TabBarIndicatorSize.label,
-                    indicatorWeight: 3,
-                    indicatorColor: primaryGold,
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    indicator: BoxDecoration(
+                      color: primaryGold.withValues(alpha: isDark ? 0.18 : 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    dividerColor: Colors.transparent,
                     labelColor: primaryGold,
                     unselectedLabelColor: textMuted,
                     labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                     unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 10),
                     tabs: [
                       Tab(
                         child: Row(
@@ -582,11 +587,11 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     final kpi = state.kpiMetrics;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
       child: Center(
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 800),
-          padding: const EdgeInsets.all(24),
+          constraints: const BoxConstraints(maxWidth: 860),
+          padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(16),
@@ -1709,14 +1714,14 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     final categories = _getPresalesCategories(isFinserve, employees);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Hub Header Banner
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: isDark
@@ -1991,13 +1996,13 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         child: Ink(
           decoration: BoxDecoration(
             color: cardBg,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: borderColor),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.04),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
+                color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
               ),
             ],
           ),
@@ -3586,7 +3591,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'When on, phones are hidden unless RBAC allows or user is Admin.',
+                        'When on, phones are hidden for everyone. Grant full numbers from the RBAC matrix.',
                         style: TextStyle(fontSize: 12, color: textMuted),
                       ),
                     ],
@@ -6680,10 +6685,11 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.18)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

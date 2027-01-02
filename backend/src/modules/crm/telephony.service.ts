@@ -873,7 +873,8 @@ class TelephonyService {
       empId != null && Number.isFinite(empId) ? telecallerMap[String(empId)] : undefined;
 
     const cf = (lead.customFields as Record<string, any>) || {};
-    let customerNumber = customerNumberOverride?.trim()
+    const overrideLooksMasked = String(customerNumberOverride || '').includes('*');
+    let customerNumber = customerNumberOverride?.trim() && !overrideLooksMasked
       ? dialNumberOverride(customerNumberOverride)
       : dialNumberFromLeadPhone(lead.phone || '', cf.countryCode || cf.isd);
     if (!customerNumber) throw new Error('Lead has no phone number');

@@ -184,7 +184,7 @@ export const MODULES: CatalogModule[] = [
   f('CRM_SETTINGS', 'Settings & Integrations', 'CRM', 'CRM', 17),
   f('CRM_BIN', 'Recycle Bin', 'CRM', 'CRM', 18),
   f('CRM_LEAD_TRANSFER', 'Allow Transfer Leads', 'CRM', 'CRM', 19),
-  f('CRM_VIEW_PHONE_NUMBERS', 'Allow See Full Phone Numbers', 'CRM', 'CRM', 20),
+  f('CRM_VIEW_PHONE_NUMBERS', 'Allow See Full Phone Numbers', 'CRM', 'CRM', 20, 'Yes: see full lead phone numbers while CRM number masking is on. No: numbers stay masked. Turning masking on in CRM Settings clears this for every role until it is granted again here.'),
   f('CRM_PARTNERS', 'NB Hub Partners', 'CRM', 'CRM', 21),
   f('CRM_COMMISSION_APPROVE', 'Approve Sales Commissions', 'CRM', 'CRM', 22, 'Optional override allowing non-HR/non-SystemAdmin roles to approve assigned salesperson deal commissions (disabled by default).'),
   m('CRM_VIEW_ALL_LEADS', 'Allow seeing all leads', 'CRM', 23, 'Yes: see every Pre-Sales lead. No: see only leads allocated to this person, including campaign, Meta, manual, and allocation-engine assignments.'),

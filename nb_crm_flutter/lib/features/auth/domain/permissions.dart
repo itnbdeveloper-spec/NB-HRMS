@@ -845,10 +845,8 @@ class Permissions {
         hasPermission(perms, 'CRM_TRANSFER_LEADS', 'WRITE');
   }
 
-  /// When CRM number masking is on, roles with this permission still see full phones.
-  /// Admins always see full numbers. No parent CRM fallback — that would defeat masking.
+  /// Full phones when masking is on. Granted only from the RBAC matrix.
   static bool canViewFullPhoneNumbers(PermissionMap? perms, [String? role]) {
-    if (isAdmin(role)) return true;
     return hasPermission(perms, 'CRM_VIEW_PHONE_NUMBERS', 'READ') ||
         hasPermission(perms, 'CRM_VIEW_PHONE_NUMBERS', 'WRITE');
   }

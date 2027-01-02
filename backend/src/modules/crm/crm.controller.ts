@@ -278,6 +278,11 @@ export const crmController = {
 
   async getLeadMine(req: Request, res: Response) {
     try {
+      const authUser = (req as any).user;
+      const roleName =
+        authUser?.roleName ||
+        authUser?.role?.name ||
+        (typeof authUser?.role === 'string' ? authUser.role : undefined);
       const data = await crmService.getLeadMineData({
         scope: getScope(req),
         search: req.query.search as string,
@@ -291,6 +296,8 @@ export const crmController = {
         toDate: (req.query.toDate || req.query.endDate) as string,
         page: req.query.page ? parseInt(req.query.page as string, 10) : 1,
         limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 100,
+        userRole: roleName,
+        userPermissions: authUser?.permissions,
       });
       res.json(ok(data));
     } catch (err: any) {
@@ -998,6 +1005,8 @@ export const crmController = {
         employeeId: authUser?.employeeId ?? null,
         scope: getScope(req),
         isAdmin,
+        role: authUser?.roleName || authUser?.role,
+        permissions: authUser?.permissions,
       });
       res.json(ok(due));
     } catch (err: any) {
@@ -2003,7 +2012,15 @@ export const crmController = {
       if (!projectId || !towerId) {
         return res.status(400).json(fail('projectId and towerId query parameters are required'));
       }
-      const result = await crmService.getVirtualBuilding(projectId, towerId, (req as any).crmScope);
+      const authUser = (req as any).user;
+      const roleName =
+        authUser?.roleName ||
+        authUser?.role?.name ||
+        (typeof authUser?.role === 'string' ? authUser.role : undefined);
+      const result = await crmService.getVirtualBuilding(projectId, towerId, (req as any).crmScope, {
+        role: roleName,
+        permissions: authUser?.permissions,
+      });
       res.json(ok(result));
     } catch (err: any) {
       res.status(500).json(fail(err.message || 'Failed to fetch virtual building elevation'));
