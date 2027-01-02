@@ -3149,6 +3149,190 @@ export const crmService = {
     return '10:00';
   },
 
+  _excelIsAllocatedHeader(lowerHeader: string): boolean {
+    const h = String(lowerHeader || '').toLowerCase().trim();
+    return (
+      h.includes('allocated') ||
+      h.includes('telecaller') ||
+      h.includes('caller') ||
+      h.includes('attended')
+    );
+  },
+
+  _excelIsAssignedHeader(lowerHeader: string): boolean {
+    const h = String(lowerHeader || '').toLowerCase().trim();
+    return (
+      h.includes('assigned') ||
+      h.includes('assisted') ||
+      h.includes('sales rep') ||
+      h.includes('manager') ||
+      h.includes('advisor')
+    );
+  },
+
+  _buildExcelEmployeeMatcher(
+    activeEmployees: Array<{
+      id: number;
+      abbreviation?: string | null;
+      generalInfo?: { fullName?: string | null; employeeCode?: string | null } | null;
+      user?: { username?: string | null } | null;
+    }>,
+  ) {
+    type EmpCandidate = {
+      id: number;
+      fullName: string;
+      lowerFullName: string;
+      tokens: string[];
+    };
+    const exactMap = new Map<string, { id: number; fullName: string }>();
+    const candidates: EmpCandidate[] = [];
+
+    for (const e of activeEmployees) {
+      const fullName = String(e.generalInfo?.fullName || e.user?.username || `Employee #${e.id}`).trim();
+      const entry = { id: e.id, fullName };
+      exactMap.set(String(e.id), entry);
+      if (e.generalInfo?.employeeCode) {
+        exactMap.set(e.generalInfo.employeeCode.toLowerCase().trim(), entry);
+      }
+      if (e.abbreviation) {
+        exactMap.set(e.abbreviation.toLowerCase().trim(), entry);
+      }
+      if (e.user?.username) {
+        exactMap.set(e.user.username.toLowerCase().trim(), entry);
+      }
+      const lowerFullName = fullName.toLowerCase().trim();
+      if (lowerFullName) {
+        exactMap.set(lowerFullName, entry);
+        const tokens = lowerFullName
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .split(/\s+/)
+          .filter(Boolean);
+        candidates.push({ id: e.id, fullName, lowerFullName, tokens });
+      }
+    }
+
+    const resolve = (
+      rawVal: string,
+    ): { employeeId: number; fullName: string; matchType: 'exact' | 'name_match' } | null => {
+      const cleaned = String(rawVal || '').trim();
+      if (!cleaned) return null;
+      const lower = cleaned.toLowerCase();
+
+      const exact = exactMap.get(lower);
+      if (exact) {
+        return { employeeId: exact.id, fullName: exact.fullName, matchType: 'exact' };
+      }
+
+      // Normalize query tokens (e.g. "Harsh", "Mehul", "Vishit")
+      const qTokens = lower
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+      if (qTokens.length === 0) return null;
+      const firstQ = qTokens[0];
+
+      // 1) Exact first-name match (e.g., "Harsh" -> "Harsh Patel")
+      const firstNameHit = candidates.find((c) => c.tokens[0] === firstQ);
+      if (firstNameHit) {
+        return { employeeId: firstNameHit.id, fullName: firstNameHit.fullName, matchType: 'name_match' };
+      }
+
+      // 2) Exact word token match anywhere in full name
+      const tokenHit = candidates.find((c) => c.tokens.includes(firstQ));
+      if (tokenHit) {
+        return { employeeId: tokenHit.id, fullName: tokenHit.fullName, matchType: 'name_match' };
+      }
+
+      // 3) Prefix / substring match (for >= 3 chars)
+      if (lower.length >= 3) {
+        const prefixHit = candidates.find((c) => c.lowerFullName.startsWith(lower));
+        if (prefixHit) {
+          return { employeeId: prefixHit.id, fullName: prefixHit.fullName, matchType: 'name_match' };
+        }
+        const subHit = candidates.find((c) => c.lowerFullName.includes(lower));
+        if (subHit) {
+          return { employeeId: subHit.id, fullName: subHit.fullName, matchType: 'name_match' };
+        }
+      }
+
+      return null;
+    };
+
+    return { resolve };
+  },
+
+  async _attachCpClosureDetails(
+    lead: {
+      id: string;
+      hubPartnerId?: string | null;
+      channelPartnerName?: string | null;
+      assignedToId?: number | null;
+      assignedTo?: { generalInfo?: { fullName?: string | null } | null } | null;
+    },
+    customFields: Record<string, any>,
+  ): Promise<Record<string, any>> {
+    const cf = { ...(customFields || {}) };
+
+    let assignedToName: string | null =
+      lead.assignedTo?.generalInfo?.fullName ||
+      (cf.assignedToName ? String(cf.assignedToName).trim() : null) ||
+      null;
+    if (!assignedToName && lead.assignedToId) {
+      const emp = await prisma.employee.findUnique({
+        where: { id: lead.assignedToId },
+        include: { generalInfo: { select: { fullName: true } } },
+      });
+      assignedToName = emp?.generalInfo?.fullName || null;
+    }
+
+    const assistedByName: string | null =
+      (cf.assistedByName ? String(cf.assistedByName).trim() : null) ||
+      (cf.Assisted_By ? String(cf.Assisted_By).trim() : null) ||
+      (cf.assistedBy ? String(cf.assistedBy).trim() : null) ||
+      null;
+
+    let partnerMeta: any = null;
+    if (lead.hubPartnerId) {
+      partnerMeta = await (prisma as any).hubPartnerAssignment.findUnique({
+        where: { hubPartnerId: lead.hubPartnerId },
+      });
+    } else if (lead.channelPartnerName) {
+      const cpName = String(lead.channelPartnerName).trim();
+      if (cpName) {
+        partnerMeta = await (prisma as any).hubPartnerAssignment.findFirst({
+          where: {
+            OR: [
+              { companyOrFirmName: { equals: cpName, mode: 'insensitive' } },
+              { contactPersonName: { equals: cpName, mode: 'insensitive' } },
+            ],
+          },
+        });
+      }
+    }
+
+    const cpDealsClosedByEmployeeId: number | null =
+      partnerMeta?.dealsClosedByEmployeeId ?? cf.cpDealsClosedByEmployeeId ?? null;
+    const cpDealsClosedByName: string | null =
+      partnerMeta?.dealsClosedByName ?? cf.cpDealsClosedByName ?? null;
+    const fixedClosedByName: string | null =
+      cpDealsClosedByName || cf.closedByName || assignedToName || null;
+
+    cf.closedAssignedToName = assignedToName;
+    cf.closedAssistedByName = assistedByName;
+    if (cpDealsClosedByEmployeeId != null) {
+      cf.cpDealsClosedByEmployeeId = cpDealsClosedByEmployeeId;
+    }
+    if (cpDealsClosedByName) {
+      cf.cpDealsClosedByName = cpDealsClosedByName;
+    }
+    if (fixedClosedByName) {
+      cf.closedByName = fixedClosedByName;
+    }
+    cf.closedAt = cf.closedAt || new Date().toISOString();
+
+    return cf;
+  },
+
   async previewExcelLeads(
     fileBuffer: Buffer,
     campaignId?: string,
@@ -3641,9 +3825,106 @@ export const crmService = {
       });
     }
 
+    // Fetch active employees to dynamically preview Allocated To & Assigned To matches
+    const activeEmployees = await prisma.employee.findMany({
+      where: { status: 'ACTIVE' },
+      include: { generalInfo: true, user: true },
+    });
+    const empMatcher = this._buildExcelEmployeeMatcher(activeEmployees);
+
+    const resolveRowStaff = (r: Record<string, any>) => {
+      let allocRaw = '';
+      let assignRaw = '';
+      let assignWasAssisted = false;
+      for (const h of orderedHeaders) {
+        const lower = h.toLowerCase().trim();
+        const val = this._excelCellToString(r[h]);
+        if (!val) continue;
+        if (!allocRaw && this._excelIsAllocatedHeader(lower)) {
+          allocRaw = val;
+        }
+        if (this._excelIsAssignedHeader(lower)) {
+          // Prefer explicit Assisted By / Assigned To
+          if (!assignRaw || lower.includes('assisted') || lower.includes('assigned')) {
+            assignRaw = val;
+            assignWasAssisted = lower.includes('assisted');
+          }
+        }
+      }
+      const allocMatch = allocRaw ? empMatcher.resolve(allocRaw) : null;
+      const assignMatch = assignRaw ? empMatcher.resolve(assignRaw) : null;
+
+      // Backwards compatibility: single "Assigned To" / "Manager" column without Attended/Telecaller
+      const effectiveAllocMatch =
+        allocMatch || (!allocRaw && assignMatch && !assignWasAssisted ? assignMatch : null);
+      const effectiveAllocRaw = allocRaw || (!allocRaw && !assignWasAssisted ? assignRaw : '');
+
+      return {
+        allocRaw: effectiveAllocRaw,
+        allocMatch: effectiveAllocMatch,
+        assignRaw,
+        assignMatch,
+      };
+    };
+
+    let totalMatchedAllocated = 0;
+    let totalMatchedAssigned = 0;
+    const unmatchedSet = new Set<string>();
+    const matchCountMap = new Map<string, { excelName: string; employeeId: number; fullName: string; role: string; count: number }>();
+
+    for (const r of rows) {
+      const staff = resolveRowStaff(r);
+      if (staff.allocMatch) {
+        totalMatchedAllocated++;
+        const k = `ALLOC:${staff.allocMatch.employeeId}:${staff.allocRaw.toLowerCase()}`;
+        const existingEntry = matchCountMap.get(k);
+        if (existingEntry) {
+          existingEntry.count++;
+        } else {
+          matchCountMap.set(k, {
+            excelName: staff.allocRaw,
+            employeeId: staff.allocMatch.employeeId,
+            fullName: staff.allocMatch.fullName,
+            role: 'ALLOCATED',
+            count: 1,
+          });
+        }
+      } else if (staff.allocRaw) {
+        unmatchedSet.add(staff.allocRaw);
+      }
+
+      if (staff.assignMatch) {
+        totalMatchedAssigned++;
+        const k = `ASSIGN:${staff.assignMatch.employeeId}:${staff.assignRaw.toLowerCase()}`;
+        const existingEntry = matchCountMap.get(k);
+        if (existingEntry) {
+          existingEntry.count++;
+        } else {
+          matchCountMap.set(k, {
+            excelName: staff.assignRaw,
+            employeeId: staff.assignMatch.employeeId,
+            fullName: staff.assignMatch.fullName,
+            role: 'ASSIGNED',
+            count: 1,
+          });
+        }
+      } else if (staff.assignRaw) {
+        unmatchedSet.add(staff.assignRaw);
+      }
+    }
+
     // Preview first 10 rows
     const previewRows = rows.slice(0, 10).map((r, i) => {
-      const sanitized: Record<string, string> = { _rowNumber: String(i + 1) };
+      const staff = resolveRowStaff(r);
+      const sanitized: Record<string, string> = {
+        _rowNumber: String(i + 1),
+        _allocatedToId: staff.allocMatch ? String(staff.allocMatch.employeeId) : '',
+        _allocatedToName: staff.allocMatch ? staff.allocMatch.fullName : '',
+        _allocatedSourceValue: staff.allocRaw,
+        _assignedToId: staff.assignMatch ? String(staff.assignMatch.employeeId) : '',
+        _assignedToName: staff.assignMatch ? staff.assignMatch.fullName : '',
+        _assignedSourceValue: staff.assignRaw,
+      };
       for (const h of orderedHeaders) {
         sanitized[h] = this._excelCellToString(r[h]);
       }
@@ -3673,6 +3954,12 @@ export const crmService = {
         timeHeader: detectedFollowUpTimeHeader,
         remarksHeader: detectedFollowUpRemarksHeader,
         previewList: followUpPreviewList,
+      },
+      allocationSummary: {
+        totalMatchedAllocated,
+        totalMatchedAssigned,
+        matchedEmployees: Array.from(matchCountMap.values()),
+        unmatchedNames: Array.from(unmatchedSet),
       },
       previewRows,
       validRowsCount: Math.max(0, rows.length - duplicateList.length),
@@ -3845,21 +4132,12 @@ export const crmService = {
       colMap[excelKey.toLowerCase()] = excelKey;
     }
 
-    // Pre-fetch active employees to match any Assigned To column in Excel
+    // Pre-fetch active employees to dynamically match Allocated To & Assigned To columns in Excel
     const activeEmployees = await prisma.employee.findMany({
       where: { status: 'ACTIVE' },
       include: { generalInfo: true, user: true },
     });
-    const empLookup = new Map<string, number>();
-    for (const e of activeEmployees) {
-      empLookup.set(String(e.id), e.id);
-      if (e.generalInfo?.fullName) {
-        empLookup.set(e.generalInfo.fullName.toLowerCase().trim(), e.id);
-      }
-      if (e.user?.username) {
-        empLookup.set(e.user.username.toLowerCase().trim(), e.id);
-      }
-    }
+    const empMatcher = this._buildExcelEmployeeMatcher(activeEmployees);
 
     const shouldSkipDuplicates = options?.skipDuplicates !== false;
     let skippedDuplicatesCount = 0;
@@ -3976,7 +4254,9 @@ export const crmService = {
       let countryCode = '';
       let phoneScore = -1;
       let nameScore = -1;
+      let allocatedHeaderValue = '';
       let assignedHeaderValue = '';
+      let assignedWasAssisted = false;
 
       for (const [header, val] of Object.entries(row)) {
         const cleanHeader = header.trim();
@@ -4020,15 +4300,15 @@ export const crmService = {
           email = strVal.trim().toLowerCase();
         }
 
-        if (
-          lowerHeader.includes('assigned') ||
-          lowerHeader.includes('telecaller') ||
-          lowerHeader.includes('caller') ||
-          lowerHeader.includes('sales rep') ||
-          lowerHeader.includes('manager') ||
-          lowerHeader.includes('advisor')
-        ) {
-          assignedHeaderValue = strVal;
+        if (!allocatedHeaderValue && this._excelIsAllocatedHeader(lowerHeader) && strVal) {
+          allocatedHeaderValue = strVal;
+        }
+
+        if (this._excelIsAssignedHeader(lowerHeader) && strVal) {
+          if (!assignedHeaderValue || lowerHeader.includes('assisted') || lowerHeader.includes('assigned')) {
+            assignedHeaderValue = strVal;
+            assignedWasAssisted = lowerHeader.includes('assisted');
+          }
         }
 
         // Only store in customFields if header is allowed/selected
@@ -4248,6 +4528,7 @@ export const crmService = {
         }
 
         let rowTelecallerId = telecallerId;
+        let rowAssignedToId: number | undefined = undefined;
 
         // Custom allocation options passed from upload dialog (ignore capacity — sticky Excel assignment)
         const stampAlloc = (opts?: { dedicated?: boolean }) => {
@@ -4282,17 +4563,36 @@ export const crmService = {
           rowTelecallerId = undefined;
         }
 
-        if (assignedHeaderValue && !rowTelecallerId) {
-          const matched = empLookup.get(assignedHeaderValue.toLowerCase().trim()) ||
-            (!isNaN(Number(assignedHeaderValue)) ? Number(assignedHeaderValue) : undefined);
+        // Dynamic name matching from Excel columns (Attended By / Telecaller -> Allocated To, Assisted By / Assigned To -> Assigned To)
+        if (allocatedHeaderValue && !rowTelecallerId) {
+          const matched = empMatcher.resolve(allocatedHeaderValue);
           if (matched) {
-            rowTelecallerId = matched;
+            rowTelecallerId = matched.employeeId;
+            customFields.attendedByName = matched.fullName;
             stampAlloc();
           }
         }
 
+        if (assignedHeaderValue) {
+          const matched = empMatcher.resolve(assignedHeaderValue);
+          if (matched) {
+            rowAssignedToId = matched.employeeId;
+            customFields.assignedToName = matched.fullName;
+            if (assignedWasAssisted) {
+              customFields.assistedById = matched.employeeId;
+              customFields.assistedByName = matched.fullName;
+            }
+            if (!rowTelecallerId && !allocatedHeaderValue && !assignedWasAssisted && options?.assignmentMode !== 'UNASSIGNED') {
+              rowTelecallerId = matched.employeeId;
+            }
+            stampAlloc();
+          } else if (assignedWasAssisted) {
+            customFields.assistedByName = assignedHeaderValue;
+          }
+        }
+
         // Any Excel row that lands on a telecaller (incl. default telecallerId) must stick.
-        if (rowTelecallerId) {
+        if (rowTelecallerId || rowAssignedToId) {
           stampAlloc();
         }
 
@@ -4301,8 +4601,10 @@ export const crmService = {
         customFields = appendLeadEvent(customFields, {
           type: 'ARRIVED',
           summary: rowTelecallerId
-            ? `Excel import allocated to telecaller #${rowTelecallerId}`
-            : 'Excel import (waiting list)',
+            ? `Excel import allocated to telecaller #${rowTelecallerId}${rowAssignedToId ? ` (Assigned #${rowAssignedToId})` : ''}`
+            : rowAssignedToId
+              ? `Excel import assigned to #${rowAssignedToId}`
+              : 'Excel import (waiting list)',
           by: createdById || 'ADMIN',
           at: arrivedAt,
         });
@@ -4319,7 +4621,7 @@ export const crmService = {
             customFields,
             leadSource: 'EXCEL',
             telecallerId: rowTelecallerId || null,
-            assignedToId: null,
+            assignedToId: rowAssignedToId || null,
             createdById,
           },
         });
@@ -4737,6 +5039,17 @@ export const crmService = {
         },
       });
     }
+    if (String(status) === 'BOOKING_CONFIRMED') {
+      nextCustom = await this._attachCpClosureDetails(
+        {
+          id: existing.id,
+          hubPartnerId: existing.hubPartnerId,
+          channelPartnerName: existing.channelPartnerName,
+          assignedToId: safeAssignedId ?? existing.assignedToId,
+        },
+        nextCustom,
+      );
+    }
     updateData.customFields = isFinserve ? stripLoanKeysFromCustomFields(nextCustom) : nextCustom;
 
     // Cancel pending follow-ups when lead is binned via Not Interested
@@ -4946,6 +5259,26 @@ export const crmService = {
           }
         }
       }
+      if (isFinserve) {
+        nextCustomFields = stripLoanKeysFromCustomFields(nextCustomFields);
+      }
+    }
+
+    if (targetStatus === 'BOOKING_CONFIRMED') {
+      const baseCf =
+        nextCustomFields ??
+        (existing.customFields && typeof existing.customFields === 'object'
+          ? { ...(existing.customFields as Record<string, any>) }
+          : {});
+      nextCustomFields = await this._attachCpClosureDetails(
+        {
+          id: existing.id,
+          hubPartnerId: existing.hubPartnerId,
+          channelPartnerName: dto.channelPartnerName ?? existing.channelPartnerName,
+          assignedToId: safeAssignedToId !== undefined ? safeAssignedToId : existing.assignedToId,
+        },
+        baseCf,
+      );
       if (isFinserve) {
         nextCustomFields = stripLoanKeysFromCustomFields(nextCustomFields);
       }
@@ -9418,12 +9751,16 @@ export const crmService = {
         }
 
         cf.activityLogs = activityLogs;
+        const finalCf =
+          newLeadStatus === 'BOOKING_CONFIRMED'
+            ? await this._attachCpClosureDetails(lead, cf)
+            : cf;
 
         await prisma.crmLead.update({
           where: { id: payload.leadId },
           data: {
             status: newLeadStatus,
-            customFields: cf,
+            customFields: finalCf,
           },
         });
       }

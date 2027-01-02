@@ -150,6 +150,17 @@ export const hubController = {
           ? await resolveEmployeeName(assignedToEmployeeId)
           : null);
 
+      const rawDealsClosedById = req.body?.deals_closed_by_employee_id ?? req.body?.dealsClosedByEmployeeId;
+      const dealsClosedByEmployeeId =
+        rawDealsClosedById != null && String(rawDealsClosedById).trim() !== '' && Number.isFinite(Number(rawDealsClosedById))
+          ? Number(rawDealsClosedById)
+          : null;
+      const dealsClosedByName =
+        (req.body?.deals_closed_by_name ?? req.body?.dealsClosedByName) ||
+        (dealsClosedByEmployeeId != null
+          ? await resolveEmployeeName(dealsClosedByEmployeeId)
+          : null);
+
       const created = await hubApiService.createPartner(req.body);
 
       const rawCommRate = req.body?.commissionRate ?? req.body?.commission_rate;
@@ -172,6 +183,8 @@ export const hubController = {
         contactPersonName: created.contact_person_name,
         assignedToEmployeeId,
         assignedToName,
+        dealsClosedByEmployeeId,
+        dealsClosedByName,
         onboardedByEmployeeId: actor.employeeId,
         onboardedByName: actor.name,
         // Self-onboarded without internal staff => New CP; onboarded by staff => assigned to them
@@ -203,11 +216,18 @@ export const hubController = {
       const updated = await hubApiService.updatePartner(id, req.body);
 
       const rawAssignedId = req.body?.assigned_to_employee_id ?? req.body?.assignedToId ?? req.body?.assignedToEmployeeId;
+      const rawDealsClosedById = req.body?.deals_closed_by_employee_id ?? req.body?.dealsClosedByEmployeeId;
+      const hasDealsClosedBy =
+        req.body?.deals_closed_by_employee_id !== undefined ||
+        req.body?.dealsClosedByEmployeeId !== undefined ||
+        req.body?.deals_closed_by_name !== undefined ||
+        req.body?.dealsClosedByName !== undefined;
       const rawCommRate = req.body?.commissionRate ?? req.body?.commission_rate;
       const hasCommRate = req.body?.commissionRate !== undefined || req.body?.commission_rate !== undefined;
       const hasCommNotes = req.body?.commissionNotes !== undefined || req.body?.commission_notes !== undefined;
       if (
         rawAssignedId !== undefined ||
+        hasDealsClosedBy ||
         req.body?.is_new_cp !== undefined ||
         req.body?.isNewCp !== undefined ||
         hasCommRate ||
@@ -219,6 +239,16 @@ export const hubController = {
           assignedToEmployeeId !== undefined
             ? (req.body?.assigned_to_name ?? req.body?.assignedToName ?? (await resolveEmployeeName(assignedToEmployeeId)))
             : undefined;
+        const dealsClosedByEmployeeId = hasDealsClosedBy
+          ? (rawDealsClosedById != null && String(rawDealsClosedById).trim() !== '' && Number.isFinite(Number(rawDealsClosedById))
+              ? Number(rawDealsClosedById)
+              : null)
+          : undefined;
+        const dealsClosedByName = hasDealsClosedBy
+          ? (dealsClosedByEmployeeId != null
+              ? (req.body?.deals_closed_by_name ?? req.body?.dealsClosedByName ?? (await resolveEmployeeName(dealsClosedByEmployeeId)))
+              : null)
+          : undefined;
         const explicitNewCp = req.body?.is_new_cp ?? req.body?.isNewCp;
         const commissionRate = hasCommRate
           ? (rawCommRate != null && String(rawCommRate).trim() !== '' && Number.isFinite(Number(rawCommRate))
@@ -235,6 +265,7 @@ export const hubController = {
           companyOrFirmName: updated.company_or_firm_name,
           contactPersonName: updated.contact_person_name,
           ...(assignedToEmployeeId !== undefined ? { assignedToEmployeeId, assignedToName } : {}),
+          ...(hasDealsClosedBy ? { dealsClosedByEmployeeId, dealsClosedByName } : {}),
           ...(typeof explicitNewCp === 'boolean'
             ? { isNewCp: explicitNewCp }
             : assignedToEmployeeId !== undefined

@@ -524,6 +524,10 @@ export class HubApiService {
         meta?.assignedToEmployeeId ?? p.assigned_to_employee_id ?? null;
       const assignedName =
         meta?.assignedToName ?? p.assigned_to_name ?? null;
+      const dealsClosedById =
+        meta?.dealsClosedByEmployeeId ?? (p as any).deals_closed_by_employee_id ?? (p as any).dealsClosedByEmployeeId ?? null;
+      const dealsClosedByName =
+        meta?.dealsClosedByName ?? (p as any).deals_closed_by_name ?? (p as any).dealsClosedByName ?? null;
       const onboardedId =
         meta?.onboardedByEmployeeId ?? p.onboarded_by_employee_id ?? null;
       const onboardedName =
@@ -559,6 +563,10 @@ export class HubApiService {
         assigned_to_name: assignedName,
         assignedToEmployeeId: assignedId,
         assignedToName: assignedName,
+        deals_closed_by_employee_id: dealsClosedById,
+        deals_closed_by_name: dealsClosedByName,
+        dealsClosedByEmployeeId: dealsClosedById,
+        dealsClosedByName: dealsClosedByName,
         onboarded_by_employee_id: onboardedId,
         onboarded_by_name: onboardedName,
         onboardedByEmployeeId: onboardedId,
@@ -581,6 +589,8 @@ export class HubApiService {
     contactPersonName?: string | null;
     assignedToEmployeeId?: number | null;
     assignedToName?: string | null;
+    dealsClosedByEmployeeId?: number | null;
+    dealsClosedByName?: string | null;
     onboardedByEmployeeId?: number | null;
     onboardedByName?: string | null;
     isNewCp?: boolean;
@@ -620,6 +630,8 @@ export class HubApiService {
     if (input.contactPersonName !== undefined) data.contactPersonName = input.contactPersonName;
     if (input.assignedToEmployeeId !== undefined) data.assignedToEmployeeId = input.assignedToEmployeeId;
     if (input.assignedToName !== undefined) data.assignedToName = input.assignedToName;
+    if (input.dealsClosedByEmployeeId !== undefined) data.dealsClosedByEmployeeId = input.dealsClosedByEmployeeId;
+    if (input.dealsClosedByName !== undefined) data.dealsClosedByName = input.dealsClosedByName;
     if (input.onboardedByEmployeeId !== undefined) data.onboardedByEmployeeId = input.onboardedByEmployeeId;
     if (input.onboardedByName !== undefined) data.onboardedByName = input.onboardedByName;
     if (input.isNewCp !== undefined) data.isNewCp = input.isNewCp;

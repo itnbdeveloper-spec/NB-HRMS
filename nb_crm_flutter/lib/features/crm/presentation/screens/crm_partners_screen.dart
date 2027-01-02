@@ -576,6 +576,17 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
       }
     }
 
+    EmployeeNameOption? dealsClosedByEmployee;
+    final defaultClosedById = seed?.dealsClosedByEmployeeId;
+    if (defaultClosedById != null) {
+      for (final e in _employees) {
+        if (e.employeeId == defaultClosedById) {
+          dealsClosedByEmployee = e;
+          break;
+        }
+      }
+    }
+
     final emailCtrl = TextEditingController(text: seed?.email ?? '');
     final usernameCtrl = TextEditingController(text: seed?.username ?? '');
     final passwordCtrl = TextEditingController();
@@ -853,6 +864,17 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           itemLabel: (e) => e.fullName,
                           itemSubtitle: (e) => '${e.designationName ?? "Employee"} • Employee ID: ${e.employeeCode ?? e.employeeId}',
                           onChanged: (v) => setDialogState(() => assignedEmployee = v),
+                        ),
+                        const SizedBox(height: 10),
+                        NbSearchableDropdown<EmployeeNameOption>(
+                          items: _employees,
+                          value: dealsClosedByEmployee,
+                          label: 'CP Deals Closed By',
+                          hint: 'Select employee who closes deals for this CP...',
+                          prefixIcon: Icons.verified_user_outlined,
+                          itemLabel: (e) => e.fullName,
+                          itemSubtitle: (e) => '${e.designationName ?? "Employee"} • Employee ID: ${e.employeeCode ?? e.employeeId}',
+                          onChanged: (v) => setDialogState(() => dealsClosedByEmployee = v),
                         ),
                         const SizedBox(height: 8),
                         SwitchListTile.adaptive(
@@ -1143,6 +1165,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             'assignedToEmployeeId': assignedEmployee?.employeeId,
                             'assigned_to_name': assignedEmployee?.fullName,
                             'assignedToName': assignedEmployee?.fullName,
+                            'deals_closed_by_employee_id': dealsClosedByEmployee?.employeeId,
+                            'dealsClosedByEmployeeId': dealsClosedByEmployee?.employeeId,
+                            'deals_closed_by_name': dealsClosedByEmployee?.fullName,
+                            'dealsClosedByName': dealsClosedByEmployee?.fullName,
                             'is_new_cp': assignedEmployee == null,
                             'isNewCp': assignedEmployee == null,
                             'commissionRate': double.tryParse(commissionRateCtrl.text.trim()),
@@ -1577,6 +1603,8 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                       if (partner.contactPersonName != null && partner.contactPersonName!.isNotEmpty)
                         _ProfileRow('Contact Person', partner.contactPersonName!),
                       _ProfileRow('Assigned To', partner.assignedToName ?? 'Unassigned'),
+                      if (partner.dealsClosedByName != null && partner.dealsClosedByName!.isNotEmpty)
+                        _ProfileRow('CP Deals Closed By', partner.dealsClosedByName!),
                       if (partner.onboardedByName != null && partner.onboardedByName!.isNotEmpty)
                         _ProfileRow('Onboarded By', partner.onboardedByName!),
                       if (partner.isNewCp)
@@ -2963,6 +2991,15 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (partner.dealsClosedByName != null && partner.dealsClosedByName!.isNotEmpty)
+                          Text(
+                            'Deals Closed By: ${partner.dealsClosedByName}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF4F46E5),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                       ],
                     ),
                   ),

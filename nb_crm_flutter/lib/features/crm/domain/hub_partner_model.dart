@@ -27,6 +27,8 @@ class HubPartner {
   final String permissionLevel;
   final int? assignedToEmployeeId;
   final String? assignedToName;
+  final int? dealsClosedByEmployeeId;
+  final String? dealsClosedByName;
   final int? onboardedByEmployeeId;
   final String? onboardedByName;
   final bool isNewCp;
@@ -63,6 +65,8 @@ class HubPartner {
     this.permissionLevel = 'L1',
     this.assignedToEmployeeId,
     this.assignedToName,
+    this.dealsClosedByEmployeeId,
+    this.dealsClosedByName,
     this.onboardedByEmployeeId,
     this.onboardedByName,
     this.isNewCp = false,
@@ -123,6 +127,8 @@ class HubPartner {
       permissionLevel: (json['permission_level'] ?? json['permissionLevel'] ?? 'READ_ONLY').toString(),
       assignedToEmployeeId: (json['assigned_to_employee_id'] ?? json['assignedToEmployeeId'] as num?)?.toInt(),
       assignedToName: (json['assigned_to_name'] ?? json['assignedToName'])?.toString(),
+      dealsClosedByEmployeeId: (json['deals_closed_by_employee_id'] ?? json['dealsClosedByEmployeeId'] as num?)?.toInt(),
+      dealsClosedByName: (json['deals_closed_by_name'] ?? json['dealsClosedByName'])?.toString(),
       onboardedByEmployeeId: (json['onboarded_by_employee_id'] ?? json['onboardedByEmployeeId'] as num?)?.toInt(),
       onboardedByName: (json['onboarded_by_name'] ?? json['onboardedByName'])?.toString(),
       isNewCp: json['is_new_cp'] == true || json['isNewCp'] == true,
@@ -191,6 +197,14 @@ class HubPartner {
       'status': status,
       'permission_level': permissionLevel,
       'permissionLevel': permissionLevel,
+      if (dealsClosedByEmployeeId != null) ...{
+        'deals_closed_by_employee_id': dealsClosedByEmployeeId,
+        'dealsClosedByEmployeeId': dealsClosedByEmployeeId,
+      },
+      if (dealsClosedByName != null) ...{
+        'deals_closed_by_name': dealsClosedByName,
+        'dealsClosedByName': dealsClosedByName,
+      },
       if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
       if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
     };

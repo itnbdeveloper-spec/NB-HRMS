@@ -745,6 +745,40 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
         ),
         if (lead.assignedToName != null)
           _buildInfoRow('Sales Representative', lead.assignedToName!, isDark, textMuted),
+        if ((lead.customFields['closedAssistedByName'] ??
+                lead.customFields['assistedByName'] ??
+                lead.customFields['Assisted_By'])
+            ?.toString()
+            .trim()
+            .isNotEmpty ==
+            true)
+          _buildInfoRow(
+            'Assisted By',
+            (lead.customFields['closedAssistedByName'] ??
+                    lead.customFields['assistedByName'] ??
+                    lead.customFields['Assisted_By'])
+                .toString()
+                .trim(),
+            isDark,
+            textMuted,
+          ),
+        if ((lead.customFields['cpDealsClosedByName'] ??
+                lead.customFields['closedByName'])
+            ?.toString()
+            .trim()
+            .isNotEmpty ==
+            true)
+          _buildInfoRow(
+            'Deals Closed By (Fixed)',
+            (lead.customFields['cpDealsClosedByName'] ??
+                    lead.customFields['closedByName'])
+                .toString()
+                .trim(),
+            isDark,
+            textMuted,
+            highlight: true,
+            highlightColor: const Color(0xFF4F46E5),
+          ),
         if (previousTelecaller != null && previousTelecaller.toString().isNotEmpty)
           _buildInfoRow('Previously Assigned To', previousTelecaller.toString(), isDark, textMuted, highlight: true, highlightColor: const Color(0xFF8B5CF6)),
 

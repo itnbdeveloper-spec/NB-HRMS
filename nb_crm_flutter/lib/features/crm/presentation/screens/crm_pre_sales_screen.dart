@@ -6018,6 +6018,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     Map<int, String> duplicateDecisions = {}; // rowNumber -> 'SKIP' | 'UPDATE' | 'KEEP'
     int duplicateCount = 0;
     List<Map<String, dynamic>> previewRows = [];
+    Map<String, dynamic>? allocationSummary;
     int totalRows = 0;
     int validRowsCount = 0;
 
@@ -6100,6 +6101,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       .map((r) => Map<String, dynamic>.from(r as Map))
                       .toList();
                 }
+                allocationSummary = res['allocationSummary'] is Map
+                    ? Map<String, dynamic>.from(res['allocationSummary'])
+                    : null;
                 if (res['followUpInfo'] is Map) {
                   followUpInfo = Map<String, dynamic>.from(res['followUpInfo']);
                   if (followUpInfo?['previewList'] is List) {
@@ -6338,6 +6342,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 duplicateSortMode: duplicateSortMode,
                                 onDuplicateSortChanged: (mode) => setModalState(() => duplicateSortMode = mode),
                                 previewRows: previewRows,
+                                allocationSummary: allocationSummary,
                                 skipDuplicates: skipDuplicates,
                                 assignmentMode: assignmentMode,
                                 salesUsers: salesUsers,
@@ -6581,6 +6586,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     required String duplicateSortMode,
     required void Function(String) onDuplicateSortChanged,
     required List<Map<String, dynamic>> previewRows,
+    Map<String, dynamic>? allocationSummary,
     required bool skipDuplicates,
     required String assignmentMode,
     required List<CrmSalesUser> salesUsers,
@@ -6933,6 +6939,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                           )
                         : _buildRowsPreviewTab(
                             previewRows: previewRows,
+                            allocationSummary: allocationSummary,
                             detectedHeaders: detectedHeaders,
                             selectedHeaders: selectedHeaders,
                             borderColor: borderColor,
@@ -9826,6 +9833,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
   Widget _buildRowsPreviewTab({
     required List<Map<String, dynamic>> previewRows,
+    Map<String, dynamic>? allocationSummary,
     required List<Map<String, dynamic>> detectedHeaders,
     required Set<String> selectedHeaders,
     required Color borderColor,
@@ -9843,66 +9851,219 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         .where((h) => h.isNotEmpty)
         .toList();
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.vertical,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          headingRowHeight: 38,
-          dataRowMinHeight: 36,
-          dataRowMaxHeight: 44,
-          columnSpacing: 18,
-          columns: [
-            const DataColumn(
-              label: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+    final matchedEmployees = allocationSummary?['matchedEmployees'] is List
+        ? (allocationSummary!['matchedEmployees'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : <Map<String, dynamic>>[];
+    final unmatchedNames = allocationSummary?['unmatchedNames'] is List
+        ? (allocationSummary!['unmatchedNames'] as List)
+            .map((e) => e.toString())
+            .where((s) => s.isNotEmpty)
+            .toList()
+        : <String>[];
+
+    Widget staffBadge({
+      required String matchedName,
+      required String sourceName,
+      required Color matchedColor,
+    }) {
+      if (matchedName.isNotEmpty) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: matchedColor.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: matchedColor.withValues(alpha: 0.35)),
+          ),
+          child: Text(
+            matchedName,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: matchedColor,
             ),
-            ...headersToShow.map((h) {
-              final isSelected = selectedHeaders.contains(h);
-              return DataColumn(
-                label: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      h,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                        color: isSelected ? null : textMuted,
-                      ),
-                    ),
-                    if (!isSelected)
-                      Text(
-                        ' (Excluded)',
-                        style: TextStyle(fontSize: 10, color: textMuted),
-                      ),
-                  ],
+          ),
+        );
+      }
+      if (sourceName.isNotEmpty) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: Colors.amber.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+          ),
+          child: Text(
+            'Unmatched: $sourceName',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.amber.shade200 : Colors.amber.shade900,
+            ),
+          ),
+        );
+      }
+      return Text('—', style: TextStyle(fontSize: 12, color: textMuted));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (matchedEmployees.isNotEmpty || unmatchedNames.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF1E293B).withValues(alpha: 0.55)
+                  : const Color(0xFFF8FAFC),
+              border: Border(bottom: BorderSide(color: borderColor)),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Auto-Match Preview:',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: textMuted,
+                  ),
                 ),
-              );
-            }),
-          ],
-          rows: previewRows.map((r) {
-            final rowNum = r['_rowNumber']?.toString() ?? '';
-            return DataRow(
-              cells: [
-                DataCell(Text(rowNum, style: TextStyle(fontSize: 12, color: textMuted))),
-                ...headersToShow.map((h) {
-                  final val = r[h]?.toString() ?? '';
-                  final isSelected = selectedHeaders.contains(h);
-                  return DataCell(
-                    Text(
-                      val,
+                ...matchedEmployees.map((m) {
+                  final role = m['role']?.toString() == 'ASSIGNED'
+                      ? 'Assigned'
+                      : 'Allocated';
+                  final excelName = m['excelName']?.toString() ?? '';
+                  final fullName = m['fullName']?.toString() ?? '';
+                  final count = (m['count'] as num?)?.toInt() ?? 0;
+                  final color = role == 'Allocated'
+                      ? const Color(0xFF0D9488)
+                      : const Color(0xFF2563EB);
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: color.withValues(alpha: 0.3)),
+                    ),
+                    child: Text(
+                      '$role: $excelName → $fullName ($count)',
                       style: TextStyle(
-                        fontSize: 12,
-                        color: isSelected ? null : textMuted.withValues(alpha: 0.6),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: color,
                       ),
                     ),
                   );
                 }),
+                if (unmatchedNames.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      'Unmatched: ${unmatchedNames.join(", ")}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.amber.shade200 : Colors.amber.shade900,
+                      ),
+                    ),
+                  ),
               ],
-            );
-          }).toList(),
+            ),
+          ),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.vertical,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowHeight: 38,
+                dataRowMinHeight: 36,
+                dataRowMaxHeight: 48,
+                columnSpacing: 18,
+                columns: [
+                  const DataColumn(
+                    label: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                  const DataColumn(
+                    label: Text('Allocated To (Preview)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                  const DataColumn(
+                    label: Text('Assigned To (Preview)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                  ...headersToShow.map((h) {
+                    final isSelected = selectedHeaders.contains(h);
+                    return DataColumn(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            h,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: isSelected ? null : textMuted,
+                            ),
+                          ),
+                          if (!isSelected)
+                            Text(
+                              ' (Excluded)',
+                              style: TextStyle(fontSize: 10, color: textMuted),
+                            ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+                rows: previewRows.map((r) {
+                  final rowNum = r['_rowNumber']?.toString() ?? '';
+                  final allocName = r['_allocatedToName']?.toString() ?? '';
+                  final allocSrc = r['_allocatedSourceValue']?.toString() ?? '';
+                  final assignName = r['_assignedToName']?.toString() ?? '';
+                  final assignSrc = r['_assignedSourceValue']?.toString() ?? '';
+                  return DataRow(
+                    cells: [
+                      DataCell(Text(rowNum, style: TextStyle(fontSize: 12, color: textMuted))),
+                      DataCell(staffBadge(
+                        matchedName: allocName,
+                        sourceName: allocSrc,
+                        matchedColor: const Color(0xFF0D9488),
+                      )),
+                      DataCell(staffBadge(
+                        matchedName: assignName,
+                        sourceName: assignSrc,
+                        matchedColor: const Color(0xFF2563EB),
+                      )),
+                      ...headersToShow.map((h) {
+                        final val = r[h]?.toString() ?? '';
+                        final isSelected = selectedHeaders.contains(h);
+                        return DataCell(
+                          Text(
+                            val,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isSelected ? null : textMuted.withValues(alpha: 0.6),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 

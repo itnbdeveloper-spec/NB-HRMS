@@ -337,9 +337,40 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
                                 ),
                               ],
                               const SizedBox(height: 4),
-                              Text(
-                                'Sales: ${lead.assignedToName ?? '—'} · TC: ${lead.telecallerName ?? '—'}',
-                                style: TextStyle(fontSize: 11, color: textMuted),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 2,
+                                children: [
+                                  Text(
+                                    'Sales: ${lead.assignedToName ?? '—'} · TC: ${lead.telecallerName ?? '—'}',
+                                    style: TextStyle(fontSize: 11, color: textMuted),
+                                  ),
+                                  if ((lead.customFields['closedAssistedByName'] ??
+                                          lead.customFields['assistedByName'] ??
+                                          lead.customFields['Assisted_By'])
+                                      ?.toString()
+                                      .trim()
+                                      .isNotEmpty ==
+                                      true)
+                                    Text(
+                                      '· Assisted: ${(lead.customFields['closedAssistedByName'] ?? lead.customFields['assistedByName'] ?? lead.customFields['Assisted_By']).toString().trim()}',
+                                      style: TextStyle(fontSize: 11, color: textMuted),
+                                    ),
+                                  if ((lead.customFields['cpDealsClosedByName'] ??
+                                          lead.customFields['closedByName'])
+                                      ?.toString()
+                                      .trim()
+                                      .isNotEmpty ==
+                                      true)
+                                    Text(
+                                      '· Closed By: ${(lead.customFields['cpDealsClosedByName'] ?? lead.customFields['closedByName']).toString().trim()}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF4F46E5),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
