@@ -423,29 +423,31 @@ class _BrandHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'NB INFRA PROJECTS LTD.',
-              style: GoogleFonts.sourceSans3(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.6,
-                color: title,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'NB INFRA PROJECTS LTD.',
+                style: GoogleFonts.sourceSans3(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.6,
+                  color: title,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              'BUILDING BETTER TOMORROW',
-              style: GoogleFonts.sourceSans3(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.3,
-                color: sub,
+              const SizedBox(height: 2),
+              Text(
+                'BUILDING BETTER TOMORROW',
+                style: GoogleFonts.sourceSans3(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.3,
+                  color: sub,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -504,7 +506,10 @@ class _MobileBrandHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Row(
+              Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     'Version $kAppVersion',
@@ -515,7 +520,6 @@ class _MobileBrandHeader extends StatelessWidget {
                       color: _C.goldSoft,
                     ),
                   ),
-                  const SizedBox(width: 14),
                   InkWell(
                     onTap: () => context.go('/privacypolicy'),
                     borderRadius: BorderRadius.circular(4),
@@ -529,9 +533,7 @@ class _MobileBrandHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
                   Text('•', style: TextStyle(color: _C.onImage.withValues(alpha: 0.5), fontSize: 11)),
-                  const SizedBox(width: 10),
                   InkWell(
                     onTap: () => context.go('/termsofservice'),
                     borderRadius: BorderRadius.circular(4),
@@ -545,9 +547,7 @@ class _MobileBrandHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
                   Text('•', style: TextStyle(color: _C.onImage.withValues(alpha: 0.5), fontSize: 11)),
-                  const SizedBox(width: 10),
                   InkWell(
                     onTap: () => context.go('/contactus'),
                     borderRadius: BorderRadius.circular(4),
@@ -774,11 +774,19 @@ class _LoginCard extends StatelessWidget {
             prev.errorMessage != curr.errorMessage,
         listener: (context, auth) async {
           if (auth.errorMessage != null && auth.errorMessage!.isNotEmpty) {
-            passwordFocusNode.requestFocus();
-            passwordController.selection = TextSelection(
-              baseOffset: 0,
-              extentOffset: passwordController.text.length,
-            );
+            final lower = auth.errorMessage!.toLowerCase();
+            final isBlockedOrLocked = lower.contains('this id is blocked') ||
+                lower.contains('login is blocked');
+            if (isBlockedOrLocked) {
+              // Dismiss keyboard so the blocked-account notice stays clearly visible.
+              FocusScope.of(context).unfocus();
+            } else {
+              passwordFocusNode.requestFocus();
+              passwordController.selection = TextSelection(
+                baseOffset: 0,
+                extentOffset: passwordController.text.length,
+              );
+            }
             return;
           }
 
@@ -969,7 +977,10 @@ class _LoginCard extends StatelessWidget {
                 ),
                 if (auth.errorMessage != null) ...[
                   const SizedBox(height: 14),
-                  InlineBanner.error(message: auth.errorMessage!),
+                  if (_isBlockedMessage(auth.errorMessage!))
+                    _LoginBlockedNotice(message: auth.errorMessage!)
+                  else
+                    InlineBanner.error(message: auth.errorMessage!),
                   if (!kReleaseMode &&
                       (auth.errorMessage!.contains('Unable to reach server') ||
                           auth.errorMessage!.contains('reach the server'))) ...[
@@ -1209,6 +1220,79 @@ class _LoginCard extends StatelessWidget {
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: Color(0xFF8F4E48), width: 1.2),
+      ),
+    );
+  }
+}
+
+bool _isBlockedMessage(String message) {
+  final lower = message.toLowerCase();
+  return lower.contains('this id is blocked') ||
+      lower.contains('login is blocked');
+}
+
+class _LoginBlockedNotice extends StatelessWidget {
+  const _LoginBlockedNotice({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPermanent = message.toLowerCase().contains('administrator can unblock');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEE2E2),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              isPermanent
+                  ? Icons.block_rounded
+                  : Icons.lock_clock_outlined,
+              color: const Color(0xFFB91C1C),
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isPermanent ? 'Account Blocked' : 'Login Temporarily Locked',
+                  style: GoogleFonts.sourceSans3(
+                    color: const Color(0xFF991B1B),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  message,
+                  style: GoogleFonts.sourceSans3(
+                    color: const Color(0xFF7F1D1D),
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w500,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
