@@ -6046,6 +6046,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     int duplicateCount = 0;
     List<Map<String, dynamic>> previewRows = [];
     Map<String, dynamic>? allocationSummary;
+    String? selectedAllocatedHeader;
+    String? selectedAssignedHeader;
     int totalRows = 0;
     int validRowsCount = 0;
 
@@ -6089,6 +6091,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                 file.name,
                 campaignId: campId,
                 sheetName: sheet,
+                allocatedHeader: selectedAllocatedHeader,
+                assignedHeader: selectedAssignedHeader,
               );
               if (!ctx.mounted) return;
               setModalState(() {
@@ -6370,6 +6374,16 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 onDuplicateSortChanged: (mode) => setModalState(() => duplicateSortMode = mode),
                                 previewRows: previewRows,
                                 allocationSummary: allocationSummary,
+                                selectedAllocatedHeader: selectedAllocatedHeader,
+                                selectedAssignedHeader: selectedAssignedHeader,
+                                onAllocatedHeaderChanged: (val) {
+                                  setModalState(() => selectedAllocatedHeader = val);
+                                  runPreview(selectedCampaignId, selectedSheet);
+                                },
+                                onAssignedHeaderChanged: (val) {
+                                  setModalState(() => selectedAssignedHeader = val);
+                                  runPreview(selectedCampaignId, selectedSheet);
+                                },
                                 skipDuplicates: skipDuplicates,
                                 assignmentMode: assignmentMode,
                                 salesUsers: salesUsers,
@@ -6496,6 +6510,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               file.name,
                                       campaignId: selectedCampaignId,
                                       sheetName: selectedSheet,
+                                      allocatedHeader: selectedAllocatedHeader,
+                                      assignedHeader: selectedAssignedHeader,
                                       selectedHeaders: selectedHeaders.toList(),
                                       assignmentMode: assignmentMode,
                                       telecallerId: assignmentMode == 'SPECIFIC' ? specificTelecallerId : null,
@@ -6614,6 +6630,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     required void Function(String) onDuplicateSortChanged,
     required List<Map<String, dynamic>> previewRows,
     Map<String, dynamic>? allocationSummary,
+    String? selectedAllocatedHeader,
+    String? selectedAssignedHeader,
+    required void Function(String?) onAllocatedHeaderChanged,
+    required void Function(String?) onAssignedHeaderChanged,
     required bool skipDuplicates,
     required String assignmentMode,
     required List<CrmSalesUser> salesUsers,
@@ -6967,6 +6987,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         : _buildRowsPreviewTab(
                             previewRows: previewRows,
                             allocationSummary: allocationSummary,
+                            selectedAllocatedHeader: selectedAllocatedHeader,
+                            selectedAssignedHeader: selectedAssignedHeader,
+                            onAllocatedHeaderChanged: onAllocatedHeaderChanged,
+                            onAssignedHeaderChanged: onAssignedHeaderChanged,
                             detectedHeaders: detectedHeaders,
                             selectedHeaders: selectedHeaders,
                             borderColor: borderColor,
@@ -9861,6 +9885,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   Widget _buildRowsPreviewTab({
     required List<Map<String, dynamic>> previewRows,
     Map<String, dynamic>? allocationSummary,
+    String? selectedAllocatedHeader,
+    String? selectedAssignedHeader,
+    required void Function(String?) onAllocatedHeaderChanged,
+    required void Function(String?) onAssignedHeaderChanged,
     required List<Map<String, dynamic>> detectedHeaders,
     required Set<String> selectedHeaders,
     required Color borderColor,
@@ -9935,9 +9963,98 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       return Text('—', style: TextStyle(fontSize: 12, color: textMuted));
     }
 
+    final detectedAlloc = allocationSummary?['detectedAllocatedHeader']?.toString();
+    final detectedAssign = allocationSummary?['detectedAssignedHeader']?.toString();
+    final validAllocValue = (selectedAllocatedHeader != null && headersToShow.contains(selectedAllocatedHeader))
+        ? selectedAllocatedHeader
+        : '';
+    final validAssignValue = (selectedAssignedHeader != null && headersToShow.contains(selectedAssignedHeader))
+        ? selectedAssignedHeader
+        : '';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF0F172A)
+                : const Color(0xFFF1F5F9),
+            border: Border(bottom: BorderSide(color: borderColor)),
+          ),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 260,
+                child: NbDropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: validAllocValue,
+                  decoration: InputDecoration(
+                    labelText: 'Allocated To Column (Telecaller)',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    isDense: true,
+                  ),
+                  items: [
+                    DropdownMenuItem<String>(
+                      value: '',
+                      child: Text(
+                        detectedAlloc != null && detectedAlloc.isNotEmpty
+                            ? 'Auto-detect ($detectedAlloc)'
+                            : 'Auto-detect (None found)',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    ...headersToShow.map(
+                      (h) => DropdownMenuItem<String>(
+                        value: h,
+                        child: Text(h, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => onAllocatedHeaderChanged((v == null || v.isEmpty) ? null : v),
+                ),
+              ),
+              SizedBox(
+                width: 260,
+                child: NbDropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: validAssignValue,
+                  decoration: InputDecoration(
+                    labelText: 'Assigned To Column (Salesperson)',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    isDense: true,
+                  ),
+                  items: [
+                    DropdownMenuItem<String>(
+                      value: '',
+                      child: Text(
+                        detectedAssign != null && detectedAssign.isNotEmpty
+                            ? 'Auto-detect ($detectedAssign)'
+                            : 'Auto-detect (None found)',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    ...headersToShow.map(
+                      (h) => DropdownMenuItem<String>(
+                        value: h,
+                        child: Text(h, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => onAssignedHeaderChanged((v == null || v.isEmpty) ? null : v),
+                ),
+              ),
+            ],
+          ),
+        ),
         if (matchedEmployees.isNotEmpty || unmatchedNames.isNotEmpty)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

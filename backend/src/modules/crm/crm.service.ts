@@ -3420,6 +3420,8 @@ export const crmService = {
     scope: string = 'NB_DEVELOPER',
     options?: {
       sheetName?: string;
+      allocatedHeader?: string;
+      assignedHeader?: string;
     },
   ) {
     const workbook = xlsx.read(fileBuffer, { type: 'buffer' });
@@ -3913,18 +3915,31 @@ export const crmService = {
     });
     const empMatcher = this._buildExcelEmployeeMatcher(activeEmployees);
 
+    const explicitAllocatedHeader = options?.allocatedHeader?.trim() || '';
+    const explicitAssignedHeader = options?.assignedHeader?.trim() || '';
+    const detectedAllocatedHeader =
+      explicitAllocatedHeader ||
+      orderedHeaders.find((h) => this._excelIsAllocatedHeader(h.toLowerCase().trim())) ||
+      null;
+    const detectedAssignedHeader =
+      explicitAssignedHeader ||
+      orderedHeaders.find((h) => this._excelIsAssignedHeader(h.toLowerCase().trim())) ||
+      null;
+
     const resolveRowStaff = (r: Record<string, any>) => {
-      let allocRaw = '';
-      let assignRaw = '';
-      let assignWasAssisted = false;
+      let allocRaw = explicitAllocatedHeader ? this._excelCellToString(r[explicitAllocatedHeader]) : '';
+      let assignRaw = explicitAssignedHeader ? this._excelCellToString(r[explicitAssignedHeader]) : '';
+      let assignWasAssisted = explicitAssignedHeader
+        ? explicitAssignedHeader.toLowerCase().includes('assisted')
+        : false;
       for (const h of orderedHeaders) {
         const lower = h.toLowerCase().trim();
         const val = this._excelCellToString(r[h]);
         if (!val) continue;
-        if (!allocRaw && this._excelIsAllocatedHeader(lower)) {
+        if (!explicitAllocatedHeader && !allocRaw && this._excelIsAllocatedHeader(lower)) {
           allocRaw = val;
         }
-        if (this._excelIsAssignedHeader(lower)) {
+        if (!explicitAssignedHeader && this._excelIsAssignedHeader(lower)) {
           // Prefer explicit Assisted By / Assigned To
           if (!assignRaw || lower.includes('assisted') || lower.includes('assigned')) {
             assignRaw = val;
@@ -3937,8 +3952,8 @@ export const crmService = {
 
       // Backwards compatibility: single "Assigned To" / "Manager" column without Attended/Telecaller
       const effectiveAllocMatch =
-        allocMatch || (!allocRaw && assignMatch && !assignWasAssisted ? assignMatch : null);
-      const effectiveAllocRaw = allocRaw || (!allocRaw && !assignWasAssisted ? assignRaw : '');
+        allocMatch || (!explicitAllocatedHeader && !allocRaw && assignMatch && !assignWasAssisted ? assignMatch : null);
+      const effectiveAllocRaw = allocRaw || (!explicitAllocatedHeader && !allocRaw && !assignWasAssisted ? assignRaw : '');
 
       return {
         allocRaw: effectiveAllocRaw,
@@ -4039,6 +4054,8 @@ export const crmService = {
       allocationSummary: {
         totalMatchedAllocated,
         totalMatchedAssigned,
+        detectedAllocatedHeader,
+        detectedAssignedHeader,
         matchedEmployees: Array.from(matchCountMap.values()),
         unmatchedNames: Array.from(unmatchedSet),
       },
@@ -4060,6 +4077,8 @@ export const crmService = {
       skipDuplicates?: boolean;
       fileName?: string;
       sheetName?: string;
+      allocatedHeader?: string;
+      assignedHeader?: string;
       selectedHeaders?: string[];
       excludedRowNumbers?: number[];
       keepRowNumbers?: number[];
@@ -4335,9 +4354,15 @@ export const crmService = {
       let countryCode = '';
       let phoneScore = -1;
       let nameScore = -1;
-      let allocatedHeaderValue = '';
-      let assignedHeaderValue = '';
-      let assignedWasAssisted = false;
+      let allocatedHeaderValue = options?.allocatedHeader?.trim()
+        ? this._excelCellToString(row[options.allocatedHeader.trim()])
+        : '';
+      let assignedHeaderValue = options?.assignedHeader?.trim()
+        ? this._excelCellToString(row[options.assignedHeader.trim()])
+        : '';
+      let assignedWasAssisted = options?.assignedHeader?.trim()
+        ? options.assignedHeader.toLowerCase().includes('assisted')
+        : false;
       let statusHeaderValue = '';
       let reasonHeaderValue = '';
       let prospectHeaderValue = '';
@@ -4384,7 +4409,7 @@ export const crmService = {
           email = strVal.trim().toLowerCase();
         }
 
-        if (!allocatedHeaderValue && this._excelIsAllocatedHeader(lowerHeader) && strVal) {
+        if (!options?.allocatedHeader?.trim() && !allocatedHeaderValue && this._excelIsAllocatedHeader(lowerHeader) && strVal) {
           allocatedHeaderValue = strVal;
         }
 
@@ -4398,7 +4423,7 @@ export const crmService = {
           prospectHeaderValue = strVal;
         }
 
-        if (this._excelIsAssignedHeader(lowerHeader) && strVal) {
+        if (!options?.assignedHeader?.trim() && this._excelIsAssignedHeader(lowerHeader) && strVal) {
           if (!assignedHeaderValue || lowerHeader.includes('assisted') || lowerHeader.includes('assigned')) {
             assignedHeaderValue = strVal;
             assignedWasAssisted = lowerHeader.includes('assisted');

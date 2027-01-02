@@ -393,12 +393,14 @@ export const crmController = {
       }
       const campaignId = (req.body.campaignId || req.query.campaignId) as string | undefined;
       const sheetName = (req.body.sheetName || req.query.sheetName) as string | undefined;
+      const allocatedHeader = req.body.allocatedHeader ? String(req.body.allocatedHeader).trim() : undefined;
+      const assignedHeader = req.body.assignedHeader ? String(req.body.assignedHeader).trim() : undefined;
 
       const preview = await crmService.previewExcelLeads(
         req.file.buffer,
         campaignId,
         getScope(req),
-        { sheetName },
+        { sheetName, allocatedHeader, assignedHeader },
       );
       res.json(ok(preview));
     } catch (err: any) {
@@ -415,6 +417,8 @@ export const crmController = {
       const isAdmin = isAdminRole(authUser?.roleName || authUser?.role);
       const campaignId = (req.body.campaignId || req.query.campaignId) as string | undefined;
       const sheetName = (req.body.sheetName || req.query.sheetName) as string | undefined;
+      const allocatedHeader = req.body.allocatedHeader ? String(req.body.allocatedHeader).trim() : undefined;
+      const assignedHeader = req.body.assignedHeader ? String(req.body.assignedHeader).trim() : undefined;
       const assignmentMode = (req.body.assignmentMode || 'ROUND_ROBIN') as 'SPECIFIC' | 'ROUND_ROBIN' | 'UNASSIGNED';
 
       let assignedTelecallerIds: number[] | undefined = undefined;
@@ -515,6 +519,8 @@ export const crmController = {
           skipDuplicates,
           fileName: req.file.originalname || req.file.filename,
           sheetName,
+          allocatedHeader,
+          assignedHeader,
           selectedHeaders,
           excludedRowNumbers,
           keepRowNumbers,

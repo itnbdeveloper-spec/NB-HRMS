@@ -450,6 +450,8 @@ class CrmRepository {
     String fileName, {
     String? campaignId,
     String? sheetName,
+    String? allocatedHeader,
+    String? assignedHeader,
   }) async {
     final map = <String, dynamic>{
       'file': MultipartFile.fromBytes(fileBytes, filename: fileName),
@@ -459,6 +461,12 @@ class CrmRepository {
     }
     if (sheetName != null && sheetName.isNotEmpty) {
       map['sheetName'] = sheetName;
+    }
+    if (allocatedHeader != null && allocatedHeader.isNotEmpty) {
+      map['allocatedHeader'] = allocatedHeader;
+    }
+    if (assignedHeader != null && assignedHeader.isNotEmpty) {
+      map['assignedHeader'] = assignedHeader;
     }
     final formData = FormData.fromMap(map);
     final res = await _dio.dio.post<Map<String, dynamic>>(
@@ -480,6 +488,8 @@ class CrmRepository {
     List<int>? assignedTelecallerIds,
     bool skipDuplicates = true,
     String? sheetName,
+    String? allocatedHeader,
+    String? assignedHeader,
     List<String>? selectedHeaders,
     List<int>? excludedRowNumbers,
     List<int>? keepRowNumbers,
@@ -500,6 +510,12 @@ class CrmRepository {
     }
     if (sheetName != null && sheetName.isNotEmpty) {
       map['sheetName'] = sheetName;
+    }
+    if (allocatedHeader != null && allocatedHeader.isNotEmpty) {
+      map['allocatedHeader'] = allocatedHeader;
+    }
+    if (assignedHeader != null && assignedHeader.isNotEmpty) {
+      map['assignedHeader'] = assignedHeader;
     }
     if (selectedHeaders != null && selectedHeaders.isNotEmpty) {
       map['selectedHeaders'] = jsonEncode(selectedHeaders);

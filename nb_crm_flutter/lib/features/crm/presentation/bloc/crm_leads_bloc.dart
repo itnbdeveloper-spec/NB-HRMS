@@ -182,6 +182,8 @@ class CrmLeadsExcelImported extends CrmLeadsEvent {
     this.assignedTelecallerIds,
     this.skipDuplicates = true,
     this.sheetName,
+    this.allocatedHeader,
+    this.assignedHeader,
     this.selectedHeaders,
     this.excludedRowNumbers,
     this.keepRowNumbers,
@@ -197,6 +199,8 @@ class CrmLeadsExcelImported extends CrmLeadsEvent {
   final List<int>? assignedTelecallerIds;
   final bool skipDuplicates;
   final String? sheetName;
+  final String? allocatedHeader;
+  final String? assignedHeader;
   final List<String>? selectedHeaders;
   final List<int>? excludedRowNumbers;
   final List<int>? keepRowNumbers;
@@ -1151,6 +1155,8 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
         assignedTelecallerIds: event.assignedTelecallerIds,
         skipDuplicates: event.skipDuplicates,
         sheetName: event.sheetName,
+        allocatedHeader: event.allocatedHeader,
+        assignedHeader: event.assignedHeader,
         selectedHeaders: event.selectedHeaders,
         excludedRowNumbers: event.excludedRowNumbers,
         keepRowNumbers: event.keepRowNumbers,
