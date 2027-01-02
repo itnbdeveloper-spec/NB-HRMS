@@ -42,10 +42,7 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
       final myApps = await repo.getMyWfhApplications();
       if (mounted) {
         setState(() {
-          _isEligible = res['isSelectedEmployee'] == true ||
-              res['eligible'] == true ||
-              res['isAdmin'] == true ||
-              widget.canAdmin;
+          _isEligible = res['isSelectedEmployee'] == true;
           _isAdmin = widget.canAdmin || res['isAdmin'] == true;
           _pendingCount = myApps.where((a) => a.status.toUpperCase() == 'PENDING').length;
           _loading = false;
@@ -65,7 +62,7 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return const SizedBox.shrink();
-    if (!_isEligible && !_isAdmin) return const SizedBox.shrink();
+    if (!_isEligible) return const SizedBox.shrink();
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const accentColor = Color(0xFF0D9488); // Teal-600
@@ -94,29 +91,30 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
               ),
             ),
             const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: isDark ? 0.2 : 0.1),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: accentColor.withValues(alpha: 0.3)),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.check_circle_rounded, size: 12, color: accentColor),
-                  SizedBox(width: 4),
-                  Text(
-                    'Eligible for WFH',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: accentColor,
+            if (_isEligible)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: isDark ? 0.2 : 0.1),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.check_circle_rounded, size: 12, color: accentColor),
+                    SizedBox(width: 4),
+                    Text(
+                      'Eligible for WFH',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: accentColor,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 12),
@@ -188,7 +186,7 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
                 spacing: 12,
                 runSpacing: 10,
                 children: [
-                  if (_isEligible || _isAdmin) ...[
+                  if (_isEligible) ...[
                     FilledButton.icon(
                       onPressed: () => showApplyWfhDialog(
                         context,
@@ -321,9 +319,7 @@ Future<void> showApplyWfhDialog(
 
   try {
     final eligibility = await context.read<LeaveRepository>().getWfhEligibility();
-    final allowed = eligibility['isSelectedEmployee'] == true ||
-        eligibility['eligible'] == true ||
-        eligibility['isAdmin'] == true;
+    final allowed = eligibility['isSelectedEmployee'] == true;
     if (!allowed) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -943,11 +939,18 @@ Future<void> showAdminWfhConfigDialog(BuildContext context, {VoidCallback? onSav
   if (!context.mounted) return;
 
   final searchCtrl = TextEditingController();
-  final selectedIds = Set<int>.from(
-    (config?['allowedEmployeeIds'] as List<dynamic>? ?? []).map((e) => (e as num).toInt()),
-  );
   final allEmployees = List<Map<String, dynamic>>.from(
     (config?['employees'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)),
+  );
+  final listedIds = allEmployees
+      .map((e) => int.tryParse('${e['id']}'))
+      .whereType<int>()
+      .toSet();
+  final selectedIds = Set<int>.from(
+    (config?['allowedEmployeeIds'] as List<dynamic>? ?? [])
+        .map((e) => int.tryParse('$e'))
+        .whereType<int>()
+        .where(listedIds.contains),
   );
   bool isSaving = false;
 

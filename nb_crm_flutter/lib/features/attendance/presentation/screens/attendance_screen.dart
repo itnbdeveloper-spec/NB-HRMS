@@ -78,17 +78,11 @@ class _AttendanceViewState extends State<_AttendanceView> {
       final eligibility = await context.read<LeaveRepository>().getWfhEligibility();
       if (!mounted) return;
       setState(() {
-        _canApplyWfh = eligibility['isSelectedEmployee'] == true ||
-            eligibility['eligible'] == true ||
-            eligibility['isAdmin'] == true ||
-            Permissions.isAdmin(context.read<AuthBloc>().state.user?.role) ||
-            context.read<AuthBloc>().state.user?.companyAdminGranted == true;
+        _canApplyWfh = eligibility['isSelectedEmployee'] == true;
       });
     } catch (_) {
       if (!mounted) return;
-      final auth = context.read<AuthBloc>().state;
-      setState(() => _canApplyWfh = Permissions.isAdmin(auth.user?.role) ||
-          auth.user?.companyAdminGranted == true);
+      setState(() => _canApplyWfh = false);
     }
   }
 

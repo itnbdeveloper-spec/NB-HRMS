@@ -479,6 +479,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
     DateTime pickedDate = DateTime.now().add(const Duration(days: 1));
     TimeOfDay pickedTime = const TimeOfDay(hour: 11, minute: 0);
     final remarksCtrl = TextEditingController();
+    String? selectedProspect = lead.prospect;
     bool saving = false;
 
     await showDialog<void>(
@@ -532,6 +533,12 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  CrmProspectEditor(
+                    lead: lead,
+                    value: selectedProspect,
+                    onChanged: (val) => setDlg(() => selectedProspect = val),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: remarksCtrl,
                     maxLines: 3,
@@ -554,8 +561,16 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                 onPressed: saving
                     ? null
                     : () async {
+                        final prospect = (selectedProspect ?? '').trim().toUpperCase();
+                        if (prospect != 'COLD' && prospect != 'WARM' && prospect != 'HOT') {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Select prospect: Cold, Warm, or Hot.')),
+                          );
+                          return;
+                        }
                         setDlg(() => saving = true);
                         try {
+                          await context.read<CrmRepository>().updateLeadProspect(lead.id, prospect, source: 'STATUS');
                           await context.read<CrmRepository>().scheduleFollowUp({
                             'leadId': lead.id,
                             'scheduledDate': scheduled.toIso8601String(),

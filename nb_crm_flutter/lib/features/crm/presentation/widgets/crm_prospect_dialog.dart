@@ -115,6 +115,98 @@ Widget buildCrmProspectField({
   );
 }
 
+class CrmProspectEditor extends StatefulWidget {
+  const CrmProspectEditor({
+    super.key,
+    required this.lead,
+    required this.value,
+    required this.onChanged,
+    this.showHistory = true,
+  });
+
+  final CrmLead lead;
+  final String? value;
+  final ValueChanged<String> onChanged;
+  final bool showHistory;
+
+  @override
+  State<CrmProspectEditor> createState() => _CrmProspectEditorState();
+}
+
+class _CrmProspectEditorState extends State<CrmProspectEditor> {
+  List<Map<String, dynamic>> _history = const [];
+  bool _loadingHistory = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showHistory) _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    setState(() => _loadingHistory = true);
+    try {
+      final rows = await context.read<CrmRepository>().getLeadProspectHistory(widget.lead.id);
+      if (mounted) setState(() => _history = rows);
+    } catch (_) {
+      if (mounted) setState(() => _history = const []);
+    } finally {
+      if (mounted) setState(() => _loadingHistory = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        buildCrmProspectField(
+          value: widget.value ?? widget.lead.prospect,
+          onChanged: widget.onChanged,
+        ),
+        if (widget.showHistory) ...[
+          const SizedBox(height: 8),
+          if (_loadingHistory)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: LinearProgressIndicator(minHeight: 2),
+            )
+          else if (_history.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: Text(
+                'Prospect history (${_history.length})',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              children: _history.take(8).map((row) {
+                final prospect = crmProspectLabel(row['prospect']?.toString());
+                final source = (row['source'] ?? '').toString();
+                final by = (row['changedByName'] ?? '').toString();
+                final when = row['createdAt']?.toString() ?? '';
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      [
+                        prospect,
+                        if (source.isNotEmpty) source,
+                        if (by.isNotEmpty) by,
+                        if (when.isNotEmpty) when,
+                      ].join(' · '),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
 Future<String?> requireCrmProspect(
   BuildContext context, {
   CrmLead? lead,

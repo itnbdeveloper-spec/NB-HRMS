@@ -21,6 +21,7 @@ import '../widgets/crm_scope_selector.dart';
 import '../widgets/crm_telecaller_status_dialog.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
 import '../widgets/crm_prospect_dialog.dart';
+import '../widgets/crm_budget_field.dart';
 import '../../../erp/presentation/project_providers.dart';
 import '../../../erp/presentation/widgets/complete_unit_details_dialog.dart';
 import '../../../erp/domain/project_models.dart';
@@ -1643,6 +1644,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
     }
 
     final remarksCtrl = TextEditingController(text: lead.latestFollowUp?.remarks ?? '');
+    String? selectedProspect = lead.prospect;
 
     showDialog(
       context: context,
@@ -1692,6 +1694,12 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                   ],
 
                   Text('Customer Phone: ${_displayPhone(lead.phone)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 16),
+                  CrmProspectEditor(
+                    lead: lead,
+                    value: selectedProspect,
+                    onChanged: (val) => setModalState(() => selectedProspect = val),
+                  ),
                   const SizedBox(height: 16),
 
                   // Scheduled Date Picker
@@ -1813,8 +1821,16 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
               icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
               label: const Text('Save & Schedule'),
               onPressed: () async {
-                final prospect = await requireCrmProspect(dialogCtx, lead: lead, source: 'STATUS');
-                if (prospect == null) return;
+                final prospect = (selectedProspect ?? '').trim().toUpperCase();
+                if (prospect != 'COLD' && prospect != 'WARM' && prospect != 'HOT') {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Select prospect: Cold, Warm, or Hot.')),
+                  );
+                  return;
+                }
+                try {
+                  await context.read<CrmRepository>().updateLeadProspect(lead.id, prospect, source: 'STATUS');
+                } catch (_) {}
                 Navigator.pop(dialogCtx);
                 final dateIso = selectedDate.toIso8601String().split('T').first;
                 final timeFormatted = selectedTime.format(context);

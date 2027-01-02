@@ -533,7 +533,16 @@ export const leaveAdminService = {
 
   async isEmployeeWfhAllowed(employeeId: number): Promise<boolean> {
     const allowed = await this.getWfhAllowedEmployeeIds();
-    return allowed.includes(employeeId);
+    if (!allowed.includes(employeeId)) return false;
+    const employee = await prisma.employee.findFirst({
+      where: {
+        id: employeeId,
+        status: 'ACTIVE',
+        OR: [{ user: null }, { user: { isActive: true, deletedAt: null } }],
+      },
+      select: { id: true },
+    });
+    return Boolean(employee);
   },
 
   isLeaveAdminRole(role?: string | null): boolean {

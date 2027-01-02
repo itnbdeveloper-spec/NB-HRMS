@@ -31,6 +31,7 @@ import '../widgets/crm_scope_selector.dart';
 import '../widgets/crm_telecaller_status_dialog.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
 import '../widgets/crm_prospect_dialog.dart';
+import '../widgets/crm_budget_field.dart';
 
 
 class CrmPreSalesScreen extends StatelessWidget {
@@ -4489,10 +4490,6 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     } catch (_) {}
 
     if (mounted) {
-      await requireCrmProspect(context, lead: lead, source: 'CALL');
-    }
-
-    if (mounted) {
       _showFollowUpSchedulingModal(context, lead);
     }
   }
@@ -4526,6 +4523,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         ? lead.latestFollowUp!.remarks!
         : 'Client asked to call back';
     final remarksCtrl = TextEditingController(text: initialRemark);
+    String? selectedProspect = lead.prospect;
     int? remindBeforeMinutes = lead.latestFollowUp?.remindBeforeMinutes ?? 10;
     const reminderOptions = <(int?, String)>[
       (null, 'No reminder'),
@@ -4608,6 +4606,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     Text(
                       'Client Contact: ${lead.phone.isNotEmpty ? _displayPhone(lead.phone) : "No phone"}',
                       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    const SizedBox(height: 14),
+                    CrmProspectEditor(
+                      lead: lead,
+                      value: selectedProspect,
+                      onChanged: (val) => setModalState(() => selectedProspect = val),
                     ),
                     const SizedBox(height: 14),
 
@@ -4864,12 +4868,23 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                 ),
                 icon: const Icon(Icons.check_rounded, size: 18),
                 onPressed: () async {
+                  final prospect = (selectedProspect ?? '').trim().toUpperCase();
+                  if (prospect != 'COLD' && prospect != 'WARM' && prospect != 'HOT') {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Select prospect: Cold, Warm, or Hot.')),
+                    );
+                    return;
+                  }
                   Navigator.pop(dialogCtx);
                   final dateIso = '${selectedDate.year.toString().padLeft(4, "0")}-${selectedDate.month.toString().padLeft(2, "0")}-${selectedDate.day.toString().padLeft(2, "0")}';
                   final timeFormatted = selectedTime.format(context);
                   final remarkText = remarksCtrl.text.trim().isNotEmpty
                       ? remarksCtrl.text.trim()
                       : 'Client requested follow-up';
+
+                  try {
+                    await context.read<CrmRepository>().updateLeadProspect(lead.id, prospect, source: 'CALL');
+                  } catch (_) {}
 
                   _updateLeadStatus(
                     lead.id,
@@ -4879,6 +4894,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     remindBeforeMinutes: remindBeforeMinutes,
                     includeRemindBefore: true,
                     remarks: remarkText,
+                    prospect: prospect,
                   );
 
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -11923,6 +11939,19 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                             border: OutlineInputBorder(),
                           ),
                         )
+                      else if (crmIsRealEstateBudgetColumn(
+                        label: col.label,
+                        columnKey: col.columnKey,
+                        isFinserve: isFinserve,
+                      ))
+                        CrmBudgetField(
+                          value: controllers[col.columnKey]?.text,
+                          onChanged: (val) => setDialogState(() {
+                            controllers[col.columnKey]?.text = val;
+                            selectedBudgetRange = val;
+                            budgetRangeController.text = val;
+                          }),
+                        )
                       else if (col.dataType == 'SELECT' && col.options.isNotEmpty)
                         NbDropdownButtonFormField<String>(
                           isExpanded: true,
@@ -13462,6 +13491,18 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 filled: effectiveReadOnly,
                                 fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
                               ),
+                            )
+                          else if (crmIsRealEstateBudgetColumn(
+                            label: col.label,
+                            columnKey: col.columnKey,
+                            isFinserve: isFinserve,
+                          ))
+                            CrmBudgetField(
+                              value: controllers[col.columnKey]?.text,
+                              enabled: !effectiveReadOnly,
+                              onChanged: (val) => setEditState(() {
+                                controllers[col.columnKey]?.text = val;
+                              }),
                             )
                           else if (col.dataType == 'PHONE' ||
                               col.columnKey.toLowerCase().contains('phone') ||

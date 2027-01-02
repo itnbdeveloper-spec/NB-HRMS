@@ -12,6 +12,12 @@ function toUtcDateOnly(d: Date | string) {
   return new Date(Date.UTC(src.getUTCFullYear(), src.getUTCMonth(), src.getUTCDate()));
 }
 
+function isUnlimitedLeaveType(lt?: { code?: string | null; defaultDaysPerYear?: number | null } | null): boolean {
+  if (!lt) return false;
+  if (lt.defaultDaysPerYear == null || Number(lt.defaultDaysPerYear) <= 0) return true;
+  return ['LWP', 'DL', 'AL', 'OT', 'WFH'].includes(String(lt.code ?? '').toUpperCase());
+}
+
 function generateApplicationNo(): string {
   const now = new Date();
   const y = now.getUTCFullYear();
@@ -49,15 +55,7 @@ export const leaveApplicationService = {
 
     if (lt.code === 'WFH') {
       const isAllowed = await leaveAdminService.isEmployeeWfhAllowed(input.employeeId);
-      let actorIsAdmin = Boolean(input.isAppliedByAdmin);
-      if (!isAllowed && !actorIsAdmin && input.appliedBy) {
-        const actor = await prisma.user.findUnique({
-          where: { id: input.appliedBy },
-          include: { role: true },
-        });
-        actorIsAdmin = leaveAdminService.isLeaveAdminRole(actor?.role?.name);
-      }
-      if (!isAllowed && !actorIsAdmin) {
+      if (!isAllowed) {
         throw new Error('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.');
       }
     }
@@ -91,8 +89,8 @@ export const leaveApplicationService = {
 
     const year = from.getUTCFullYear();
 
-    // Check balance (skip for LWP/DL/AL/OT/WFH — unlimited or balance irrelevant)
-    const skipBalanceCheck = ['LWP', 'DL', 'AL', 'OT', 'WFH'].includes(lt.code);
+    // Blank days-per-year means unlimited. Also skip balance for unpaid/special codes.
+    const skipBalanceCheck = isUnlimitedLeaveType(lt);
     if (!skipBalanceCheck) {
       const balance = await prisma.leaveBalance.findUnique({
         where: { employeeId_leaveTypeId_year: { employeeId: input.employeeId, leaveTypeId: lt.id, year } },
@@ -201,7 +199,7 @@ export const leaveApplicationService = {
     }
 
     const isAllowed = await leaveAdminService.isEmployeeWfhAllowed(existing.employeeId);
-    if (!isAllowed && !input.isAppliedByAdmin) {
+    if (!isAllowed) {
       throw new Error('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.');
     }
 
@@ -286,8 +284,11 @@ export const leaveApplicationService = {
       throw new Error('Not authorized to cancel this application');
     }
 
-    const lt = await prisma.leaveType.findUnique({ where: { id: app.leaveTypeId }, select: { code: true } });
-    const skipBalanceCheck = ['LWP', 'DL', 'AL', 'OT', 'WFH'].includes(lt?.code ?? '');
+    const lt = await prisma.leaveType.findUnique({
+      where: { id: app.leaveTypeId },
+      select: { code: true, defaultDaysPerYear: true },
+    });
+    const skipBalanceCheck = isUnlimitedLeaveType(lt);
 
     await prisma.$transaction(async (tx) => {
       await tx.leaveApplication.update({

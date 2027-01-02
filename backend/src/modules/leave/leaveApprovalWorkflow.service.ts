@@ -368,12 +368,15 @@ export const leaveApprovalWorkflowService = {
     return prisma.$transaction(async (tx) => {
       const app = await tx.leaveApplication.findUnique({
         where: { id: applicationId },
-        include: { approvalSteps: true, leaveType: { select: { code: true } } },
+        include: { approvalSteps: true, leaveType: { select: { code: true, defaultDaysPerYear: true } } },
       });
       if (!app) throw new Error('Application not found');
       if (app.status !== 'PENDING') throw new Error('Application is not pending');
 
-      const skipBalance = ['LWP', 'DL', 'AL', 'OT', 'WFH'].includes(app.leaveType?.code ?? '');
+      const skipBalance =
+        app.leaveType?.defaultDaysPerYear == null ||
+        Number(app.leaveType.defaultDaysPerYear) <= 0 ||
+        ['LWP', 'DL', 'AL', 'OT', 'WFH'].includes(app.leaveType?.code ?? '');
 
       const steps = app.approvalSteps;
       const reportingSteps = steps.filter((s) => !isWfhParallelRole(String(s.approverRole)));
