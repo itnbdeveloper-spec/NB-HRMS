@@ -11,6 +11,8 @@ import '../../../../core/tour/widgets/tour_target.dart';
 import '../../../../core/utils/platform_file_picker.dart';
 import '../../../../core/widgets/bloc_async_body.dart';
 import '../../../../core/widgets/header_action_button.dart';
+import '../../../auth/domain/permissions.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/leave_repository.dart';
 import '../../domain/leave_models.dart';
 import '../bloc/admin_leave_bloc.dart';
@@ -22,17 +24,27 @@ class AdminLeavesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthBloc>().state;
+    final fullAdmin = Permissions.canAdminLeave(
+      auth.permissions,
+      auth.user?.role ?? '',
+      auth.user?.employeeViewScope,
+      username: auth.user?.username,
+      companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+    );
     return BlocProvider<AdminLeaveBloc>(
       create: (ctx) => AdminLeaveBloc(
         leaveRepository: ctx.read<LeaveRepository>(),
-      )..add(const AdminLeaveLoadRequested()),
-      child: const _AdminLeavesView(),
+      )..add(AdminLeaveLoadRequested(includeAdminDetails: fullAdmin)),
+      child: _AdminLeavesView(fullAdmin: fullAdmin),
     );
   }
 }
 
 class _AdminLeavesView extends StatefulWidget {
-  const _AdminLeavesView();
+  const _AdminLeavesView({required this.fullAdmin});
+
+  final bool fullAdmin;
 
   @override
   State<_AdminLeavesView> createState() => _AdminLeavesViewState();
@@ -101,6 +113,7 @@ class _AdminLeavesViewState extends State<_AdminLeavesView> {
                 icon: const Icon(Icons.rule_rounded, size: 18, color: Color(0xFFC5A059)),
                 onPressed: () => context.go('/approvals'),
               ),
+              if (widget.fullAdmin) ...[
               HeaderActionButton(
                 tooltip: 'Settings',
                 label: 'Settings',
@@ -119,6 +132,7 @@ class _AdminLeavesViewState extends State<_AdminLeavesView> {
                 icon: const Icon(Icons.person_add_alt_1_rounded, size: 18, color: Color(0xFFC5A059)),
                 onPressed: () => showAdminApplyOnBehalfDialog(context, bloc: bloc),
               ),
+              ],
               const SizedBox(width: 8),
                   ],
                 ),
@@ -335,13 +349,15 @@ class _AdminLeavesViewState extends State<_AdminLeavesView> {
               ],
             ),
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => showAdminApplyOnBehalfDialog(context, bloc: bloc),
-            backgroundColor: isDark ? const Color(0xFFC5A059) : const Color(0xFF263238),
-            foregroundColor: isDark ? const Color(0xFF1A1816) : Colors.white,
-            icon: const Icon(Icons.person_add_alt_1_rounded),
-            label: const Text('Apply on behalf', style: TextStyle(fontWeight: FontWeight.w800)),
-          ),
+          floatingActionButton: widget.fullAdmin
+              ? FloatingActionButton.extended(
+                  onPressed: () => showAdminApplyOnBehalfDialog(context, bloc: bloc),
+                  backgroundColor: isDark ? const Color(0xFFC5A059) : const Color(0xFF263238),
+                  foregroundColor: isDark ? const Color(0xFF1A1816) : Colors.white,
+                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                  label: const Text('Apply on behalf', style: TextStyle(fontWeight: FontWeight.w800)),
+                )
+              : null,
         );
       },
     );

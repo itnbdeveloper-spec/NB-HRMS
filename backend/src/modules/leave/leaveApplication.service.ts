@@ -319,14 +319,25 @@ export const leaveApplicationService = {
 
   async list(params: {
     employeeId?: number;
+    employeeIds?: number[];
+    approverUserId?: string;
     status?: string;
     year?: number;
     page?: number;
     limit?: number;
   }) {
-    const { page = 0, limit = 20, employeeId, status, year } = params;
+    const { page = 0, limit = 20, employeeId, employeeIds, approverUserId, status, year } = params;
     const where: any = {};
     if (employeeId) where.employeeId = employeeId;
+    else if (employeeIds || approverUserId) {
+      where.OR = [];
+      if (employeeIds) {
+        where.OR.push({ employeeId: { in: employeeIds.length ? employeeIds : [-1] } });
+      }
+      if (approverUserId) {
+        where.OR.push({ approvalSteps: { some: { approverUserId, isSuperseded: false } } });
+      }
+    }
     if (status) where.status = status;
     if (year) {
       where.fromDate = { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) };

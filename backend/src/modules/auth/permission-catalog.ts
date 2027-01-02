@@ -67,6 +67,7 @@ export const MODULES: CatalogModule[] = [
   f('LEAVE_APPROVE', 'Leave › Approve', 'HRMS', 'LEAVE', 32, 'Recommend or approve leave applications in the workflow.'),
   f('LEAVE_SETTINGS', 'Leave › Settings', 'HRMS', 'LEAVE', 33, 'Configure leave types, credits, and admin leave settings.'),
   f('LEAVE_BALANCE_ADJUST', 'Leave › Balance Adjust', 'HRMS', 'LEAVE', 34, 'Manually adjust employee leave balances.'),
+  f('LEAVE_FULL_ADMIN', 'Leave › Full Admin', 'HRMS', 'LEAVE', 35, 'Full leave admin: all applications, settings, holidays, apply on behalf, and WFH configuration. Without this, leave access is limited to the person’s own reportings.'),
 
   // ── HRMS · Attendance ────────────────────────────────────────────────────
   m('ATTENDANCE', 'Attendance Management', 'HRMS', 40, 'Parent access for punching, admin attendance, and locations.'),

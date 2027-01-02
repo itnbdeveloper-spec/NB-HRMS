@@ -87,20 +87,8 @@ function windowSettingKeyForRole(approverRole: string): string {
 
 /** True when user role or employee designation is Admin (final authority in this project). */
 async function isAdminAuthority(userId: string): Promise<boolean> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      role: { select: { name: true } },
-      employee: { select: { generalInfo: { select: { designation: true } } } },
-    },
-  });
-  if (!user) return false;
-  const role = String(user.role?.name ?? '').toUpperCase();
-  if (['ADMIN', 'HR', 'HR_MANAGER', 'SUPER_ADMIN'].includes(role)) return true;
-  const designation = String(user.employee?.generalInfo?.designation ?? '')
-    .trim()
-    .toUpperCase();
-  return ['ADMIN', 'HR', 'HR_MANAGER', 'HR MANAGER', 'DIRECTOR'].includes(designation);
+  const { isFullLeaveAdminUserId } = require('./leaveAccess.service') as typeof import('./leaveAccess.service');
+  return isFullLeaveAdminUserId(userId);
 }
 
 async function resolveApprovers(employeeId: number) {

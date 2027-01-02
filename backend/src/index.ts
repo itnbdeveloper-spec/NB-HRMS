@@ -169,6 +169,13 @@ async function start() {
   }
 
   try {
+    const { ensureLeaveFullAdminModule } = require('./modules/leave/leaveAccess.service') as typeof import('./modules/leave/leaveAccess.service');
+    await ensureLeaveFullAdminModule();
+  } catch (err) {
+    console.warn('Leave full-admin permission bootstrap skipped:', err);
+  }
+
+  try {
     const { normalizeRoleAndDesignationNames } = require('./bootstrap/normalizeRoleDesignationNames') as typeof import('./bootstrap/normalizeRoleDesignationNames');
     await normalizeRoleAndDesignationNames();
   } catch (err) {

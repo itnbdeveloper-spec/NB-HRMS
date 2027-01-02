@@ -16,7 +16,11 @@ abstract class AdminLeaveEvent extends Equatable {
 }
 
 class AdminLeaveLoadRequested extends AdminLeaveEvent {
-  const AdminLeaveLoadRequested();
+  const AdminLeaveLoadRequested({this.includeAdminDetails = true});
+  final bool includeAdminDetails;
+
+  @override
+  List<Object?> get props => [includeAdminDetails];
 }
 
 class AdminLeaveRefreshRequested extends AdminLeaveEvent {
@@ -90,6 +94,7 @@ class AdminLeaveState extends Equatable {
     this.leaveTypes = const [],
     this.settings = const [],
     this.holidays = const [],
+    this.includeAdminDetails = true,
     this.isActing = false,
     this.errorMessage,
     this.actionSuccessMessage,
@@ -107,6 +112,7 @@ class AdminLeaveState extends Equatable {
   final List<LeaveType> leaveTypes;
   final List<LeaveSetting> settings;
   final List<PublicHoliday> holidays;
+  final bool includeAdminDetails;
   final bool isActing;
   final String? errorMessage;
   final String? actionSuccessMessage;
@@ -124,6 +130,7 @@ class AdminLeaveState extends Equatable {
     List<LeaveType>? leaveTypes,
     List<LeaveSetting>? settings,
     List<PublicHoliday>? holidays,
+    bool? includeAdminDetails,
     bool? isActing,
     String? errorMessage,
     String? actionSuccessMessage,
@@ -141,6 +148,7 @@ class AdminLeaveState extends Equatable {
       leaveTypes: leaveTypes ?? this.leaveTypes,
       settings: settings ?? this.settings,
       holidays: holidays ?? this.holidays,
+      includeAdminDetails: includeAdminDetails ?? this.includeAdminDetails,
       isActing: isActing ?? this.isActing,
       errorMessage: errorMessage,
       actionSuccessMessage: actionSuccessMessage,
@@ -161,6 +169,7 @@ class AdminLeaveState extends Equatable {
         leaveTypes,
         settings,
         holidays,
+        includeAdminDetails,
         isActing,
         errorMessage,
         actionSuccessMessage,
@@ -202,16 +211,22 @@ class AdminLeaveBloc extends Bloc<AdminLeaveEvent, AdminLeaveState> {
           limit: state.limit,
         ),
         _leaveRepository.getPendingApprovals(),
-        _leaveRepository.getAdminTypes(),
-        _leaveRepository.getAdminSettings(),
-        _leaveRepository.getAdminHolidays(year: year),
+        if (state.includeAdminDetails) _leaveRepository.getAdminTypes(),
+        if (state.includeAdminDetails) _leaveRepository.getAdminSettings(),
+        if (state.includeAdminDetails) _leaveRepository.getAdminHolidays(year: year),
       ]);
 
       final appsPage = results[0] as LeaveApplicationsPage;
       final pending = results[1] as List<LeaveApplication>;
-      final types = results[2] as List<LeaveType>;
-      final settings = results[3] as List<LeaveSetting>;
-      final holidays = results[4] as List<PublicHoliday>;
+      final types = state.includeAdminDetails
+          ? results[2] as List<LeaveType>
+          : <LeaveType>[];
+      final settings = state.includeAdminDetails
+          ? results[3] as List<LeaveSetting>
+          : <LeaveSetting>[];
+      final holidays = state.includeAdminDetails
+          ? results[4] as List<PublicHoliday>
+          : <PublicHoliday>[];
 
       var filteredItems = appsPage.items;
       final q = search.trim().toLowerCase();
@@ -254,7 +269,10 @@ class AdminLeaveBloc extends Bloc<AdminLeaveEvent, AdminLeaveState> {
     AdminLeaveLoadRequested event,
     Emitter<AdminLeaveState> emit,
   ) async {
-    emit(state.copyWith(status: LoadStatus.loading));
+    emit(state.copyWith(
+      status: LoadStatus.loading,
+      includeAdminDetails: event.includeAdminDetails,
+    ));
     await _fetchData(
       emit,
       year: state.year,

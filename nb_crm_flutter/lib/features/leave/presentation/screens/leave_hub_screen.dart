@@ -43,12 +43,29 @@ class _LeaveHubView extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auth = context.watch<AuthBloc>().state;
     final canApprove = Permissions.canApproveLeave(auth.permissions) ||
-        Permissions.isAdmin(auth.user?.role);
+        Permissions.isAdmin(auth.user?.role) ||
+        Permissions.canTeamLeaveAdmin(
+          auth.permissions,
+          auth.user?.role ?? '',
+          username: auth.user?.username,
+          companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+          employeeViewScope: auth.user?.employeeViewScope,
+        );
     final canAdmin = Permissions.canAdminLeave(
       auth.permissions,
       auth.user?.role ?? '',
       auth.user?.employeeViewScope,
+      username: auth.user?.username,
+      companyAdminGranted: auth.user?.companyAdminGranted ?? false,
     );
+    final canTeamLeaves = canAdmin ||
+        Permissions.canTeamLeaveAdmin(
+          auth.permissions,
+          auth.user?.role ?? '',
+          username: auth.user?.username,
+          companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+          employeeViewScope: auth.user?.employeeViewScope,
+        );
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
@@ -216,7 +233,7 @@ class _LeaveHubView extends StatelessWidget {
                 context.read<LeaveBloc>().add(const LeaveRefreshRequested());
               },
             ),
-            if (canApprove || canAdmin) ...[
+            if (canApprove || canTeamLeaves) ...[
               const SizedBox(height: 20),
               Row(
                 children: [
@@ -249,12 +266,14 @@ class _LeaveHubView extends StatelessWidget {
                   color: const Color(0xFF2563eb),
                   onTap: () => context.go('/approvals'),
                 ),
-              if (canApprove && canAdmin) const SizedBox(height: 10),
-              if (canAdmin)
+              if (canApprove && canTeamLeaves) const SizedBox(height: 10),
+              if (canTeamLeaves)
                 _LeaveWorkspaceTile(
                   icon: Icons.calendar_month_rounded,
                   title: 'Leave Admin',
-                  subtitle: 'Policies, holidays, settings & apply on behalf',
+                  subtitle: canAdmin
+                      ? 'Policies, holidays, settings & apply on behalf'
+                      : 'Reportings’ leaves, approvals & history',
                   color: const Color(0xFF0891b2),
                   onTap: () => context.go('/admin/leaves'),
                 ),

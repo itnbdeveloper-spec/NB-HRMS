@@ -213,6 +213,8 @@ async function backfillFeaturePermissionsFromParents(roleId: string) {
 
   for (const mod of modules) {
     if (!mod.parentKey || byKey.has(mod.key)) continue;
+    // Full leave admin must be granted explicitly. Do not inherit it from Leave.
+    if (mod.key === 'LEAVE_FULL_ADMIN') continue;
     const parent = byKey.get(mod.parentKey);
     if (!parent) continue;
     creates.push({
@@ -277,7 +279,9 @@ export const permissionService = {
       !isSuperAdminRole(roleName)
     ) {
       const held = requester.permissions ?? {};
-      rows = rows.filter((r) => (held[r.moduleKey] ?? []).includes('READ'));
+      rows = rows.filter((r) =>
+        r.moduleKey === 'LEAVE_FULL_ADMIN' || (held[r.moduleKey] ?? []).includes('READ'),
+      );
     }
 
     return rows;

@@ -246,6 +246,8 @@ export const platformService = {
         // Seed system modules, roles (ADMIN, EMPLOYEE), etc. from scratch in the new DB
         const { ensureErpModulePermissions } = await import('../../bootstrap/erpModules');
         await ensureErpModulePermissions({ skipPlatformUsers: true });
+        const { ensureLeaveFullAdminModule } = await import('../leave/leaveAccess.service');
+        await ensureLeaveFullAdminModule();
 
         // Mirror the Organization record (with the same ID) inside the tenant's own DB
         await tenantPrisma.organization.create({

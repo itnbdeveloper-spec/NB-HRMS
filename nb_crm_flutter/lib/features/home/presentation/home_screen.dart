@@ -378,10 +378,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final canApproveLeave = Permissions.isAdmin(role) ||
         Permissions.canApproveLeave(auth.permissions) ||
         Permissions.canReadLeave(auth.permissions, role);
-    final canAdminLeave = Permissions.isAdmin(role) || Permissions.canAdminLeave(
+    final canAdminLeave = Permissions.canAdminLeave(
       auth.permissions,
       role,
       auth.user?.employeeViewScope,
+      username: auth.user?.username,
+      companyAdminGranted: auth.user?.companyAdminGranted ?? false,
     );
     final canAdminAttendance = Permissions.isAdmin(role) || Permissions.canAdminAttendance(auth.permissions, role);
     final canAccessAdmin = Permissions.canAccessAdminPortal(

@@ -199,6 +199,8 @@ function inheritFeatureActionsFromParents(
   const out: Record<string, string[]> = { ...perms };
   for (const mod of modules) {
     if (!mod.parentKey) continue;
+    // Full leave admin is an explicit grant. Do not inherit it from Leave.
+    if (mod.key === 'LEAVE_FULL_ADMIN') continue;
     const parentActions = out[mod.parentKey];
     if (!parentActions?.length) continue;
     if ((out[mod.key] ?? []).length > 0) continue;

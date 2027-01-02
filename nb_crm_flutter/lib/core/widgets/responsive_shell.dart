@@ -715,6 +715,15 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
               auth.permissions,
               auth.user?.role ?? '',
               auth.user?.employeeViewScope,
+              username: auth.user?.username,
+              companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+            ) ||
+            Permissions.canTeamLeaveAdmin(
+              auth.permissions,
+              auth.user?.role ?? '',
+              username: auth.user?.username,
+              companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+              employeeViewScope: auth.user?.employeeViewScope,
             ))
           const _Destination(
             '/leave',

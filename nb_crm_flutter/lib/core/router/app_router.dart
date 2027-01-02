@@ -371,7 +371,20 @@ GoRouter createAppRouter(AuthBloc authBloc) {
             final canLeave = Permissions.canReadLeave(perms, role) ||
                 Permissions.canWriteLeave(perms, role) ||
                 Permissions.canApproveLeave(perms) ||
-                Permissions.canAdminLeave(perms, role ?? '', auth.user?.employeeViewScope);
+                Permissions.canAdminLeave(
+                  perms,
+                  role ?? '',
+                  auth.user?.employeeViewScope,
+                  username: auth.user?.username,
+                  companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+                ) ||
+                Permissions.canTeamLeaveAdmin(
+                  perms,
+                  role ?? '',
+                  username: auth.user?.username,
+                  companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+                  employeeViewScope: auth.user?.employeeViewScope,
+                );
             final canAttendance = Permissions.canReadAttendance(perms, role) ||
                 Permissions.canWriteAttendance(perms, role);
             final canWorkforce = Permissions.canViewWorkforce(perms, auth.user?.employeeViewScope, role);
@@ -390,6 +403,16 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               next = defaultRoute;
             } else if (isLeave && !canLeave) {
               next = defaultRoute;
+            } else if ((loc.startsWith('/admin/leaves/settings') ||
+                    loc.startsWith('/admin/leaves/holidays')) &&
+                !Permissions.canAdminLeave(
+                  perms,
+                  role ?? '',
+                  auth.user?.employeeViewScope,
+                  username: auth.user?.username,
+                  companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+                )) {
+              next = '/leave';
             } else if (isAttendanceReport &&
                 !Permissions.canViewAttendanceReport(
                   perms,

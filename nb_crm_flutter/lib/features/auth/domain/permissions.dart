@@ -525,20 +525,43 @@ class Permissions {
     return hasFeatureOrParent(perms, 'LEAVE_APPLY', 'LEAVE', 'WRITE');
   }
 
+  /// Full leave admin: Superadmin, ITADMIN, Superadmin-granted company admins,
+  /// or the explicit RBAC toggle. Does not inherit from parent Leave.
   static bool canAdminLeave(
     PermissionMap? perms,
     String role,
-    String? employeeViewScope,
-  ) {
-    if (isSuperAdmin(role)) return true;
-    if (hasFeatureOrParent(perms, 'LEAVE_SETTINGS', 'LEAVE', 'WRITE') ||
-        hasFeatureOrParent(perms, 'LEAVE_SETTINGS', 'LEAVE', 'READ')) {
-      final adminRole =
-          const ['ADMIN', 'HR', 'HR_MANAGER'].contains(role.toUpperCase());
-      if (adminRole) return true;
-      return canAccessAdminPortal(perms, employeeViewScope, role);
+    String? employeeViewScope, {
+    String? username,
+    bool companyAdminGranted = false,
+  }) {
+    if (isSuperAdmin(role) || isItAdmin(role, username) || isAdmin(role) || companyAdminGranted) {
+      return true;
     }
-    return false;
+    return hasPermission(perms, 'LEAVE_FULL_ADMIN', 'READ') ||
+        hasPermission(perms, 'LEAVE_FULL_ADMIN', 'WRITE') ||
+        hasPermission(perms, 'LEAVE_FULL_ADMIN', 'APPROVE');
+  }
+
+  /// Team leave access: see reportings' applications, approve/reject, and history.
+  static bool canTeamLeaveAdmin(
+    PermissionMap? perms,
+    String role, {
+    String? username,
+    bool companyAdminGranted = false,
+    String? employeeViewScope,
+  }) {
+    if (canAdminLeave(
+      perms,
+      role,
+      employeeViewScope,
+      username: username,
+      companyAdminGranted: companyAdminGranted,
+    )) {
+      return true;
+    }
+    return canApproveLeave(perms) ||
+        hasFeatureOrParent(perms, 'LEAVE_SETTINGS', 'LEAVE', 'READ') ||
+        hasFeatureOrParent(perms, 'LEAVE_SETTINGS', 'LEAVE', 'WRITE');
   }
 
   static bool canReadAttendance(PermissionMap? perms, [String? role]) {

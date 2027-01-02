@@ -7,6 +7,19 @@ import { ok, fail } from '../../utils/response';
 import { leaveApplicationService } from './leaveApplication.service';
 import { leaveAdminService } from './leaveAdmin.service';
 import { absenceLwpService } from './absenceLwp.service';
+import {
+  canViewLeaveApplication,
+  isFullLeaveAdmin,
+  reporteeEmployeeIds,
+} from './leaveAccess.service';
+
+function requireFullLeaveAdmin(req: Request, res: Response, next: () => void) {
+  if (!req.user) return res.status(401).json(fail('Unauthenticated'));
+  if (!isFullLeaveAdmin(req.user)) {
+    return res.status(403).json(fail('Full leave admin access is required.'));
+  }
+  return next();
+}
 
 export const leaveRouter = Router();
 
@@ -63,8 +76,7 @@ leaveRouter.get('/my/balances', requireAuth, requirePermission('LEAVE', 'READ'),
 
 leaveRouter.get('/my/pending-approvals', requireAuth, async (req: Request, res: Response) => {
   const approverUserId = String(req.user!.id);
-  const role = String(req.user!.roleName ?? req.user!.role ?? '').toUpperCase();
-  const privilegedAdmin = ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
+  const privilegedAdmin = isFullLeaveAdmin(req.user);
   const apps = await leaveApplicationService.getPendingForApprover(approverUserId, { privilegedAdmin });
   return res.json(ok(apps));
 });
@@ -72,30 +84,17 @@ leaveRouter.get('/my/pending-approvals', requireAuth, async (req: Request, res: 
 leaveRouter.get('/applications/:id', requireAuth, async (req: Request, res: Response) => {
   const app = await leaveApplicationService.getById(p(req.params.id));
   if (!app) return res.status(404).json(fail('Not found'));
+  const allowed = await canViewLeaveApplication(req.user!, app);
+  if (!allowed) return res.status(403).json(fail('You can only view leave applications for your reportings.'));
   return res.json(ok(app));
 });
 
 // ─── Approver: approve / reject ─────────────────────────────────────────────
 
-function hasLeaveApprovePermission(req: Request): boolean {
-  const perms = req.user?.permissions ?? {};
-  const feature = perms['LEAVE_APPROVE'] ?? [];
-  const parent = perms['LEAVE'] ?? [];
-  return (
-    feature.includes('APPROVE') ||
-    feature.includes('WRITE') ||
-    parent.includes('APPROVE') ||
-    parent.includes('WRITE')
-  );
-}
-
 leaveRouter.post('/applications/:id/approve', requireAuth, async (req: Request, res: Response) => {
   try {
     const approverUserId = String(req.user!.id);
-    const role = String(req.user!.roleName ?? req.user!.role ?? '').toUpperCase();
-    // Matrix LEAVE_APPROVE (or LEAVE APPROVE/WRITE) enables admin override; step approvers still pass via service.
-    const allowAdminOverride =
-      hasLeaveApprovePermission(req) || ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
+    const allowAdminOverride = isFullLeaveAdmin(req.user);
     const result = await leaveAdminService.approveStep(
       p(req.params.id),
       approverUserId,
@@ -112,9 +111,7 @@ leaveRouter.post('/applications/:id/approve', requireAuth, async (req: Request, 
 leaveRouter.post('/applications/:id/reject', requireAuth, async (req: Request, res: Response) => {
   try {
     const approverUserId = String(req.user!.id);
-    const role = String(req.user!.roleName ?? req.user!.role ?? '').toUpperCase();
-    const allowAdminOverride =
-      hasLeaveApprovePermission(req) || ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
+    const allowAdminOverride = isFullLeaveAdmin(req.user);
     const result = await leaveAdminService.rejectStep(
       p(req.params.id),
       approverUserId,
@@ -132,8 +129,34 @@ leaveRouter.post('/applications/:id/reject', requireAuth, async (req: Request, r
 
 leaveRouter.get('/admin/applications', requireAuth, requirePermission('LEAVE', 'READ'), async (req: Request, res: Response) => {
   const q = req.query as Record<string, string>;
+  const requestedEmployeeId = q.employeeId ? Number(q.employeeId) : undefined;
+  let employeeIds: number[] | undefined;
+  let approverUserId: string | undefined;
+  if (!isFullLeaveAdmin(req.user)) {
+    employeeIds = await reporteeEmployeeIds(req.user!);
+    approverUserId = String(req.user!.id);
+    if (requestedEmployeeId) {
+      let allowed = employeeIds.includes(requestedEmployeeId)
+        || Number(req.user!.employeeId) === requestedEmployeeId;
+      if (!allowed) {
+        const assigned = await prisma.leaveApplication.findFirst({
+          where: {
+            employeeId: requestedEmployeeId,
+            approvalSteps: { some: { approverUserId: String(req.user!.id), isSuperseded: false } },
+          },
+          select: { id: true },
+        });
+        allowed = Boolean(assigned);
+      }
+      if (!allowed) {
+        return res.status(403).json(fail('You can only view leave applications for your reportings.'));
+      }
+    }
+  }
   const result = await leaveApplicationService.list({
-    employeeId: q.employeeId ? Number(q.employeeId) : undefined,
+    employeeId: requestedEmployeeId,
+    employeeIds,
+    approverUserId,
     status: q.status || undefined,
     year: q.year ? Number(q.year) : undefined,
     page: q.page ? Number(q.page) : 0,
@@ -142,7 +165,7 @@ leaveRouter.get('/admin/applications', requireAuth, requirePermission('LEAVE', '
   return res.json(ok(result));
 });
 
-leaveRouter.post('/admin/apply', requireAuth, requireFeatureOrParent('LEAVE_APPLY', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/apply', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const app = await leaveApplicationService.apply({
       ...req.body,
@@ -157,7 +180,7 @@ leaveRouter.post('/admin/apply', requireAuth, requireFeatureOrParent('LEAVE_APPL
 
 // ─── Admin: leave types ──────────────────────────────────────────────────────
 
-leaveRouter.get('/admin/employees', requireAuth, requireFeatureOrParent('LEAVE_APPLY', 'LEAVE', 'WRITE'), async (_req, res) => {
+leaveRouter.get('/admin/employees', requireAuth, requireFullLeaveAdmin, async (_req, res) => {
   const employees = await prisma.employee.findMany({
     where: {
       status: 'ACTIVE',
@@ -175,12 +198,12 @@ leaveRouter.get('/admin/employees', requireAuth, requireFeatureOrParent('LEAVE_A
   }))));
 });
 
-leaveRouter.get('/admin/types', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'READ'), async (_req, res) => {
+leaveRouter.get('/admin/types', requireAuth, requirePermission('LEAVE', 'READ'), async (_req, res) => {
   const types = await leaveAdminService.listTypes();
   return res.json(ok(types));
 });
 
-leaveRouter.post('/admin/types', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/types', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const lt = await leaveAdminService.upsertType(req.body);
     return res.json(ok(lt));
@@ -189,7 +212,7 @@ leaveRouter.post('/admin/types', requireAuth, requireFeatureOrParent('LEAVE_SETT
   }
 });
 
-leaveRouter.delete('/admin/types/:code', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.delete('/admin/types/:code', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const lt = await leaveAdminService.deleteType(p(req.params.code));
     return res.json(ok(lt));
@@ -200,25 +223,25 @@ leaveRouter.delete('/admin/types/:code', requireAuth, requireFeatureOrParent('LE
 
 // ─── Admin: settings ─────────────────────────────────────────────────────────
 
-leaveRouter.get('/admin/settings', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'READ'), async (_req, res) => {
+leaveRouter.get('/admin/settings', requireAuth, requireFullLeaveAdmin, async (_req, res) => {
   const settings = await leaveAdminService.listSettings();
   return res.json(ok(settings));
 });
 
-leaveRouter.patch('/admin/settings/:key', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.patch('/admin/settings/:key', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   const updated = await leaveAdminService.updateSetting(p(req.params.key), req.body.value, req.user!.id);
   return res.json(ok(updated));
 });
 
 // ─── Admin: public holidays ──────────────────────────────────────────────────
 
-leaveRouter.get('/admin/holidays', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'READ'), async (req: Request, res: Response) => {
+leaveRouter.get('/admin/holidays', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   const year = req.query.year ? Number(String(req.query.year)) : undefined;
   const holidays = await leaveAdminService.listHolidays(year);
   return res.json(ok(holidays));
 });
 
-leaveRouter.post('/admin/holidays', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/holidays', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const h = await leaveAdminService.addHoliday(req.body);
     return res.status(201).json(ok(h));
@@ -227,20 +250,28 @@ leaveRouter.post('/admin/holidays', requireAuth, requireFeatureOrParent('LEAVE_S
   }
 });
 
-leaveRouter.delete('/admin/holidays/:id', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.delete('/admin/holidays/:id', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   await leaveAdminService.deleteHoliday(p(req.params.id));
   return res.json(ok({ deleted: true }));
 });
 
 // ─── Admin: balance management ───────────────────────────────────────────────
 
-leaveRouter.get('/admin/balances/:employeeId', requireAuth, requireFeatureOrParent(['LEAVE_BALANCE_ADJUST', 'LEAVE_SETTINGS'], 'LEAVE', 'READ'), async (req: Request, res: Response) => {
+leaveRouter.get('/admin/balances/:employeeId', requireAuth, requirePermission('LEAVE', 'READ'), async (req: Request, res: Response) => {
+  const employeeId = Number(p(req.params.employeeId));
+  if (!isFullLeaveAdmin(req.user)) {
+    const self = Number(req.user!.employeeId) === employeeId;
+    const reportees = await reporteeEmployeeIds(req.user!);
+    if (!self && !reportees.includes(employeeId)) {
+      return res.status(403).json(fail('You can only view leave balances for your reportings.'));
+    }
+  }
   const year = req.query.year ? Number(String(req.query.year)) : undefined;
-  const balances = await leaveAdminService.getEmployeeBalances(Number(p(req.params.employeeId)), year);
+  const balances = await leaveAdminService.getEmployeeBalances(employeeId, year);
   return res.json(ok(balances));
 });
 
-leaveRouter.post('/admin/balances/adjust', requireAuth, requireFeatureOrParent('LEAVE_BALANCE_ADJUST', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/balances/adjust', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const result = await leaveAdminService.adjustBalance({ ...req.body, actorId: req.user!.id });
     return res.json(ok(result));
@@ -251,7 +282,7 @@ leaveRouter.post('/admin/balances/adjust', requireAuth, requireFeatureOrParent('
 
 // ─── Admin: year-end ─────────────────────────────────────────────────────────
 
-leaveRouter.post('/admin/year-end', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/year-end', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const year = req.body.year ?? new Date().getUTCFullYear();
     const result = await leaveAdminService.runYearEnd(year, req.user!.id);
@@ -263,22 +294,22 @@ leaveRouter.post('/admin/year-end', requireAuth, requireFeatureOrParent('LEAVE_S
 
 // ─── Admin: workflow config ──────────────────────────────────────────────────
 
-leaveRouter.get('/admin/workflow-config', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'READ'), async (_req, res) => {
+leaveRouter.get('/admin/workflow-config', requireAuth, requireFullLeaveAdmin, async (_req, res) => {
   const config = await leaveAdminService.getWorkflowConfig();
   return res.json(ok(config));
 });
 
-leaveRouter.post('/admin/workflow-config/dept', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/workflow-config/dept', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   const cfg = await leaveAdminService.setDeptApprover(req.body.department, req.body.hodEmployeeId, req.user!.id);
   return res.json(ok(cfg));
 });
 
-leaveRouter.post('/admin/workflow-config/institute', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/workflow-config/institute', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   const cfg = await leaveAdminService.setInstituteApprover(req.body.institute, req.body.hoiEmployeeId, req.user!.id);
   return res.json(ok(cfg));
 });
 
-leaveRouter.post('/admin/workflow-config/global', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/workflow-config/global', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   const cfg = await leaveAdminService.setGlobalApprover(
     req.body.vcEmployeeId ?? null,
     req.body.registrarEmployeeId ?? null,
@@ -289,7 +320,7 @@ leaveRouter.post('/admin/workflow-config/global', requireAuth, requireFeatureOrP
 
 // ─── Admin: absences ─────────────────────────────────────────────────────────
 
-leaveRouter.get('/admin/absences', requireAuth, requirePermission('LEAVE', 'READ'), async (req: Request, res: Response) => {
+leaveRouter.get('/admin/absences', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   const q = req.query as Record<string, string>;
   const absences = await absenceLwpService.listAbsences({
     employeeId: q.employeeId ? Number(q.employeeId) : undefined,
@@ -299,7 +330,7 @@ leaveRouter.get('/admin/absences', requireAuth, requirePermission('LEAVE', 'READ
   return res.json(ok(absences));
 });
 
-leaveRouter.post('/admin/absences/mark', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/admin/absences/mark', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const record = await absenceLwpService.markAbsent({
       employeeId: Number(req.body.employeeId),
@@ -316,25 +347,23 @@ leaveRouter.post('/admin/absences/mark', requireAuth, requireFeatureOrParent('LE
 
 leaveRouter.get('/wfh/eligibility', requireAuth, async (req: Request, res: Response) => {
   try {
-    const role = String(req.user?.roleName ?? req.user?.role ?? '').toUpperCase();
-    const isAdmin = ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
     const employeeId = Number(req.user?.employeeId);
     let isEligible = false;
     if (employeeId) {
       isEligible = await leaveAdminService.isEmployeeWfhAllowed(employeeId);
     }
-    const adminCanApply = leaveAdminService.isLeaveAdminRole(role) || req.user?.companyAdminGranted === true;
+    const adminCanApply = isFullLeaveAdmin(req.user);
     return res.json(ok({
       eligible: isEligible,
       isSelectedEmployee: isEligible,
-      isAdmin: isAdmin || adminCanApply,
+      isAdmin: adminCanApply,
     }));
   } catch (e: any) {
     return res.status(400).json(fail(e.message));
   }
 });
 
-leaveRouter.get('/wfh/admin/config', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'READ'), async (req: Request, res: Response) => {
+leaveRouter.get('/wfh/admin/config', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const savedIds = await leaveAdminService.getWfhAllowedEmployeeIds();
     const employees = await prisma.employee.findMany({
@@ -374,7 +403,7 @@ leaveRouter.get('/wfh/admin/config', requireAuth, requireFeatureOrParent('LEAVE_
   }
 });
 
-leaveRouter.post('/wfh/admin/config', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/wfh/admin/config', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const rawIds = req.body.employeeIds;
     const requestedIds = Array.isArray(rawIds) ? rawIds.map(Number).filter((n: number) => Number.isFinite(n)) : [];
@@ -394,7 +423,7 @@ leaveRouter.post('/wfh/admin/config', requireAuth, requireFeatureOrParent('LEAVE
   }
 });
 
-leaveRouter.get('/wfh/admin/parallel-approvers', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'READ'), async (req: Request, res: Response) => {
+leaveRouter.get('/wfh/admin/parallel-approvers', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const selectedEmployeeIds = await leaveAdminService.getWfhParallelApproverEmployeeIds();
     const employees = await prisma.employee.findMany({
@@ -429,7 +458,7 @@ leaveRouter.get('/wfh/admin/parallel-approvers', requireAuth, requireFeatureOrPa
   }
 });
 
-leaveRouter.post('/wfh/admin/parallel-approvers', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+leaveRouter.post('/wfh/admin/parallel-approvers', requireAuth, requireFullLeaveAdmin, async (req: Request, res: Response) => {
   try {
     const rawIds = req.body.employeeIds;
     const employeeIds = Array.isArray(rawIds) ? rawIds.map(Number).filter((n: number) => Number.isFinite(n)) : [];
@@ -486,8 +515,7 @@ leaveRouter.put('/wfh/:id', requireAuth, requireFeatureOrParent('LEAVE_APPLY', '
   try {
     const employeeId = Number(req.user!.employeeId);
     if (!employeeId) return res.status(400).json(fail('Employee ID not found in token'));
-    const role = String(req.user?.roleName ?? req.user?.role ?? '').toUpperCase();
-    const isAdmin = ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
+    const isAdmin = isFullLeaveAdmin(req.user);
 
     const isHalfDay = Boolean(req.body.isHalfDay);
     const halfDaySession = isHalfDay ? (String(req.body.halfDaySession || 'MORNING').toUpperCase() as 'MORNING' | 'AFTERNOON') : null;
