@@ -4515,13 +4515,14 @@ export const crmService = {
     }
 
     const prospect = this.normalizeProspect(payload.prospect);
-    if (!prospect) {
+    const skipProspect = String(status).toUpperCase() === 'NOT_INTERESTED';
+    if (!prospect && !skipProspect) {
       throw new Error('Prospect (Cold / Warm / Hot) is required whenever lead status is updated.');
     }
 
     const updateData: any = {
       status: status as CrmLeadStatus,
-      prospect,
+      ...(prospect ? { prospect } : {}),
     };
 
     let nextCustom: Record<string, any> =
@@ -4735,7 +4736,9 @@ export const crmService = {
       console.error('[Visitor Desk] Failed to sync scheduled visit to Expected:', deskErr);
     }
 
-    await this.recordProspectHistory(leadId, prospect, existing.prospect, status, 'STATUS', userContext);
+    if (prospect) {
+      await this.recordProspectHistory(leadId, prospect, existing.prospect, status, 'STATUS', userContext);
+    }
 
     if (existing.scope === 'NB_FINSERVE') {
       const [hydrated] = await hydrateLeadsWithLoanApplications([updatedLead]);
@@ -8481,6 +8484,10 @@ export const crmService = {
       answeredCalls,
       missedCalls,
       callDurationSum,
+      hotLeads,
+      warmLeads,
+      coldLeads,
+      unsetProspectLeads,
     ] = await Promise.all([
       prisma.crmLead.count({ where: leadWhere }),
       prisma.crmFollowUp.count({ where: followUpWhere }),
@@ -8524,6 +8531,23 @@ export const crmService = {
         where: callLogWhere,
         _sum: { duration: true },
       }),
+      prisma.crmLead.count({ where: { ...leadWhere, prospect: 'HOT' } }),
+      prisma.crmLead.count({ where: { ...leadWhere, prospect: 'WARM' } }),
+      prisma.crmLead.count({ where: { ...leadWhere, prospect: 'COLD' } }),
+      prisma.crmLead.count({
+        where: {
+          AND: [
+            leadWhere,
+            {
+              OR: [
+                { prospect: null },
+                { prospect: '' },
+                { prospect: { notIn: ['HOT', 'WARM', 'COLD'] } },
+              ],
+            },
+          ],
+        },
+      }),
     ]);
 
     const totalSeconds = callDurationSum._sum.duration || 0;
@@ -8547,6 +8571,10 @@ export const crmService = {
       missedCalls,
       totalTalkTimeMinutes,
       conversionRate,
+      hotLeads,
+      warmLeads,
+      coldLeads,
+      unsetProspectLeads,
       isPersonal: !isAdmin,
       employeeId: !isAdmin ? userEmployeeId : undefined,
     };
@@ -10466,6 +10494,7 @@ export const crmService = {
     binStatus?: string;
     campaignId?: string;
     leadSource?: string;
+    prospect?: string;
     telecallerId?: number;
     fromDate?: string;
     toDate?: string;
@@ -10504,6 +10533,24 @@ export const crmService = {
       baseWhere.leadSource = query.leadSource;
     }
 
+    if (query.prospect && query.prospect !== 'ALL') {
+      const prospect = query.prospect.toUpperCase();
+      if (prospect === 'UNSET') {
+        baseWhere.AND = [
+          ...(Array.isArray(baseWhere.AND) ? baseWhere.AND : []),
+          {
+            OR: [
+              { prospect: null },
+              { prospect: '' },
+              { prospect: { notIn: ['HOT', 'WARM', 'COLD'] } },
+            ],
+          },
+        ];
+      } else {
+        baseWhere.prospect = prospect;
+      }
+    }
+
     if (query.telecallerId) {
       baseWhere.telecallerId = Number(query.telecallerId);
     }
@@ -10527,10 +10574,16 @@ export const crmService = {
       ];
       if (baseWhere.OR) {
         baseWhere.AND = [
+          ...(Array.isArray(baseWhere.AND) ? baseWhere.AND : []),
           { OR: baseWhere.OR },
           { OR: searchConditions },
         ];
         delete baseWhere.OR;
+      } else if (Array.isArray(baseWhere.AND) && baseWhere.AND.length > 0) {
+        baseWhere.AND = [
+          ...baseWhere.AND,
+          { OR: searchConditions },
+        ];
       } else {
         baseWhere.OR = searchConditions;
       }

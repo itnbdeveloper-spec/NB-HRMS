@@ -24,6 +24,7 @@ import '../widgets/crm_prospect_dialog.dart';
 import '../widgets/crm_budget_field.dart';
 import '../../../erp/presentation/project_providers.dart';
 import '../../../erp/presentation/widgets/complete_unit_details_dialog.dart';
+import '../../../erp/domain/pricing_component_models.dart';
 import '../../../erp/domain/project_models.dart';
 import '../../../erp/domain/structure_models.dart';
 import '../utils/proposal_print.dart';
@@ -53,9 +54,9 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
-  final TextEditingController _quotationSearchController = TextEditingController();
 
   String _statusFilter = 'ALL';
+  String _prospectFilter = 'ALL';
   int? _selectedSalesManagerId;
   bool _filterOnlyMyLeads = true;
 
@@ -214,7 +215,6 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
     CrmRepository.crmScopeNotifier.removeListener(_onScopeChanged);
     _tabController.dispose();
     _searchController.dispose();
-    _quotationSearchController.dispose();
     super.dispose();
   }
 
@@ -291,26 +291,40 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
             }
           }
 
+          if (!crmProspectMatches(lead.prospect, _prospectFilter)) return false;
+
           final q = _searchController.text.trim().toLowerCase();
           if (q.isNotEmpty) {
+            final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
             final nameMatch = lead.name.toLowerCase().contains(q);
-            final phoneMatch = lead.phone.toLowerCase().contains(q);
+            final phoneMatch = lead.phone.toLowerCase().contains(q) ||
+                (digits.isNotEmpty && lead.phone.replaceAll(RegExp(r'[^0-9]'), '').contains(digits));
             final unitMatch = (lead.unitShown?['unitNo']?.toString().toLowerCase().contains(q) ?? false);
-            final projMatch = (lead.unitShown?['projectName']?.toString().toLowerCase().contains(q) ?? false);
             final loanMatch = (lead.customFields['Loan_Type']?.toString().toLowerCase().contains(q) ?? false);
-            if (!nameMatch && !phoneMatch && !unitMatch && !projMatch && !loanMatch) return false;
+            if (!nameMatch && !phoneMatch && !unitMatch && !loanMatch) return false;
           }
 
           return true;
         }).toList();
 
-        // Clients with quotations
-        final leadsWithProposals = allLeads.where((l) => l.scope == currentScope && l.assignedToId != null && l.proposals.isNotEmpty).toList();
+        // Clients with quotations — same assigned-client scope as the customers tab
+        final leadsWithProposals = allLeads.where((l) {
+          if (l.scope != currentScope || l.assignedToId == null || l.proposals.isEmpty) return false;
+          if (_filterOnlyMyLeads && !isSuperAdmin && userEmployeeId != null) {
+            if (l.assignedToId != userEmployeeId) return false;
+          } else if (_selectedSalesManagerId != null) {
+            if (l.assignedToId != _selectedSalesManagerId) return false;
+          }
+          if (!crmProspectMatches(l.prospect, _prospectFilter)) return false;
+          return true;
+        }).toList();
         final filteredQuotationLeads = leadsWithProposals.where((lead) {
-          final q = _quotationSearchController.text.trim().toLowerCase();
+          final q = _searchController.text.trim().toLowerCase();
           if (q.isEmpty) return true;
+          final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
           return lead.name.toLowerCase().contains(q) ||
               lead.phone.toLowerCase().contains(q) ||
+              (digits.isNotEmpty && lead.phone.replaceAll(RegExp(r'[^0-9]'), '').contains(digits)) ||
               lead.proposals.any((p) => p.unitNo.toLowerCase().contains(q) || p.id.toLowerCase().contains(q));
         }).toList();
 
@@ -446,6 +460,31 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
           ),
           body: Column(
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Search assigned clients by name or phone...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {});
+                            },
+                          )
+                        : null,
+                    isDense: true,
+                    filled: true,
+                    fillColor: cardBg,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
               if (_isOnBreak && _isTelecallerUser())
                 Container(
                   width: double.infinity,
@@ -658,30 +697,6 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
               children: [
                 Row(
                   children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          hintText: 'Search by client name, phone, or unit shown...',
-                          prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 18),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {});
-                                  },
-                                )
-                              : null,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
                     // Status filter dropdown
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -774,6 +789,15 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                       ),
                     ],
                   ],
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: CrmProspectFilterBar(
+                    value: _prospectFilter,
+                    compact: true,
+                    onChanged: (val) => setState(() => _prospectFilter = val),
+                  ),
                 ),
               ],
             ),
@@ -1484,20 +1508,9 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                   ],
                 ),
               ),
-              // Search input
-              SizedBox(
-                width: 280,
-                child: TextField(
-                  controller: _quotationSearchController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Search client or unit...',
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
+              Text(
+                '${leadsWithProposals.length} client${leadsWithProposals.length == 1 ? '' : 's'}',
+                style: TextStyle(fontSize: 12, color: textMuted, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -1559,6 +1572,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                 onGenerateNewProposal: () {
                   _showGenerateQuotationModal(context, lead, isRevision: true);
                 },
+                onHoldUnit: (proposal) => _showHoldUnitForClientDialog(context, lead, proposal),
               );
             },
           ),
@@ -1898,6 +1912,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
   // MODAL 2: Generate Quotation & Proposal
   // ===========================================================================
   void _showGenerateQuotationModal(BuildContext context, CrmLead lead, {bool isRevision = false}) async {
+    lead = context.read<CrmLeadsBloc>().state.leads.where((l) => l.id == lead.id).firstOrNull ?? lead;
     final authState = context.read<AuthBloc>().state;
     final currentUserName = authState.user?.name ?? 'Sales Executive';
     final currentUserId = authState.user?.employeeId;
@@ -1929,9 +1944,57 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
     List<ErpProject> erpProjects = [];
     List<ErpProjectTower> erpTowers = [];
     List<ErpProjectUnit> erpUnits = [];
+    List<ErpPricingComponent> pricingComps = [];
     String? selectedProjectId = unitShown?['projectId']?.toString();
     String? selectedTowerId = unitShown?['towerId']?.toString();
     String? selectedUnitId = unitShown?['unitId']?.toString();
+
+    double plcRate = plcVal;
+    double frcRate = frcVal;
+    double devRate = 0.0;
+    double maintenanceRatePerSqft = 0.0;
+    double maintenanceFixedVal = 0.0;
+    bool useProjectFormulas = false;
+
+    bool formulaIs(String code, String type) =>
+        pricingComps.where((c) => c.code == code).firstOrNull?.formulaType == type;
+
+    double plcAmountFor(double area, double baseRate) {
+      if (formulaIs('PLC', 'AREA_BSV')) return area * baseRate;
+      if (formulaIs('PLC', 'FIXED')) return plcRate;
+      return area * plcRate;
+    }
+
+    double frcAmountFor(double area, double baseRate) {
+      if (formulaIs('FRC', 'AREA_BSV')) return area * baseRate;
+      if (formulaIs('FRC', 'FIXED')) return frcRate;
+      return area * frcRate;
+    }
+
+    double devAmountFor(double area) {
+      if (devRate <= 0) return 0.0;
+      if (devRate > 1000) return devRate;
+      return area * devRate;
+    }
+
+    void applyUnitChargeRates(ErpProjectUnit unit) {
+      useProjectFormulas = true;
+      plcRate = unit.plc ?? 0.0;
+      frcRate = unit.frc ?? 0.0;
+      devRate = unit.developmentCharge ?? 0.0;
+      maintenanceRatePerSqft = 0.0;
+      maintenanceFixedVal = 0.0;
+      for (final m in unit.maintenance) {
+        final perSqft = (m.calculationType ?? '').toUpperCase() == 'PER_SQFT' ||
+            ((m.ratePerSqft ?? 0) > 0 && (m.calculationType ?? '').toUpperCase() != 'FIXED');
+        if (perSqft) {
+          maintenanceRatePerSqft += (m.ratePerSqft ?? 0) > 0 ? m.ratePerSqft! : 0.0;
+          if ((m.ratePerSqft ?? 0) <= 0) maintenanceFixedVal += m.amount;
+        } else {
+          maintenanceFixedVal += m.amount;
+        }
+      }
+    }
 
     // Attempt to fetch exact ERP unit configuration amounts from repository
     try {
@@ -1944,6 +2007,9 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
       final tName = towerName.trim();
 
       erpProjects = await repo.list();
+      try {
+        pricingComps = await repo.getPricingComponents(includeInactive: true);
+      } catch (_) {}
       ErpProject? matchedProj;
       if (pId != null && pId.isNotEmpty) {
         matchedProj = erpProjects.where((p) => p.id == pId).firstOrNull;
@@ -2005,19 +2071,16 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
             if (matchedUnit.baseRate != null && matchedUnit.baseRate! > 0) {
               baseRateVal = matchedUnit.baseRate!;
             }
-            plcVal = matchedUnit.plc ?? 0.0;
-            frcVal = matchedUnit.frc ?? 0.0;
-
+            applyUnitChargeRates(matchedUnit);
             final area = superBuiltUpVal > 0 ? superBuiltUpVal : carpetAreaVal;
-            final bsv = area * baseRateVal;
-
-            if (matchedUnit.totalUnitValue != null && matchedUnit.totalUnitValue! > 0) {
+            plcVal = plcAmountFor(area, baseRateVal);
+            frcVal = frcAmountFor(area, baseRateVal);
+            if (devRate > 0) {
+              devChargesVal = devAmountFor(area);
+            } else if (matchedUnit.totalUnitValue != null && matchedUnit.totalUnitValue! > 0) {
+              final bsv = area * baseRateVal;
               final diff = matchedUnit.totalUnitValue! - bsv - plcVal - frcVal;
               devChargesVal = diff > 0 ? diff : 0.0;
-            } else if (matchedUnit.developmentCharge != null && matchedUnit.developmentCharge! > 0) {
-              devChargesVal = matchedUnit.developmentCharge! > 1000
-                  ? matchedUnit.developmentCharge!
-                  : (area * matchedUnit.developmentCharge!);
             }
 
             for (final t in matchedUnit.taxes) {
@@ -2037,6 +2100,10 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
 
             for (final m in matchedUnit.maintenance) {
               maintenanceVal += m.amount;
+            }
+            if (maintenanceRatePerSqft > 0) {
+              final areaNow = superBuiltUpVal > 0 ? superBuiltUpVal : carpetAreaVal;
+              maintenanceVal = (areaNow * maintenanceRatePerSqft) + maintenanceFixedVal;
             }
 
             for (final o in matchedUnit.otherCharges) {
@@ -2088,6 +2155,13 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
 
     final area = superBuiltUpVal > 0 ? superBuiltUpVal : carpetAreaVal;
     final basePriceVal = area * baseRateVal;
+    final initialUnitVal = basePriceVal + plcVal + frcVal + devChargesVal;
+    if (gstPercent <= 0 && gstAmountVal > 0 && initialUnitVal > 0) {
+      gstPercent = (gstAmountVal / initialUnitVal) * 100.0;
+    }
+    if (stampDutyPercent <= 0 && stampDutyAmountVal > 0 && initialUnitVal > 0) {
+      stampDutyPercent = (stampDutyAmountVal / initialUnitVal) * 100.0;
+    }
 
     // Controllers initialized directly from unit config amounts - nothing hardcoded!
     final nameCtrl = TextEditingController(text: lead.name);
@@ -2131,26 +2205,49 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
 
     double grandTotal = 0.0;
 
-    void recalculate(void Function(void Function()) setModalState) {
-      setModalState(() {
-        final sbArea = double.tryParse(superBuiltUpCtrl.text) ?? 0.0;
-        final bRate = double.tryParse(baseRateCtrl.text) ?? 0.0;
-        final bPrice = double.tryParse(basePriceCtrl.text) ?? (sbArea * bRate);
-        if (basePriceCtrl.text.isEmpty || basePriceCtrl.text == '0') {
-          basePriceCtrl.text = bPrice.toStringAsFixed(0);
+    void applyPricing() {
+      final sbArea = double.tryParse(superBuiltUpCtrl.text) ?? 0.0;
+      final carpet = double.tryParse(carpetAreaCtrl.text) ?? 0.0;
+      final area = sbArea > 0 ? sbArea : carpet;
+      final bRate = double.tryParse(baseRateCtrl.text) ?? 0.0;
+      final bPrice = area * bRate;
+      basePriceCtrl.text = bPrice > 0 ? bPrice.toStringAsFixed(0) : '0';
+
+      if (useProjectFormulas) {
+        final plcAmt = plcAmountFor(area, bRate);
+        final frcAmt = frcAmountFor(area, bRate);
+        final devAmt = devRate > 0 ? devAmountFor(area) : (double.tryParse(devChargesCtrl.text) ?? 0.0);
+        plcCtrl.text = plcAmt.toStringAsFixed(0);
+        frcCtrl.text = frcAmt.toStringAsFixed(0);
+        if (devRate > 0) {
+          devChargesCtrl.text = devAmt.toStringAsFixed(0);
         }
+        if (maintenanceRatePerSqft > 0) {
+          maintenanceCtrl.text = ((area * maintenanceRatePerSqft) + maintenanceFixedVal).toStringAsFixed(0);
+        }
+      }
 
-        final plc = double.tryParse(plcCtrl.text) ?? 0.0;
-        final frc = double.tryParse(frcCtrl.text) ?? 0.0;
-        final dev = double.tryParse(devChargesCtrl.text) ?? 0.0;
-        final gst = double.tryParse(gstCtrl.text) ?? 0.0;
-        final stampDuty = double.tryParse(stampDutyCtrl.text) ?? 0.0;
-        final reg = double.tryParse(regChargesCtrl.text) ?? 0.0;
-        final maint = double.tryParse(maintenanceCtrl.text) ?? 0.0;
-        final other = double.tryParse(otherChargesCtrl.text) ?? 0.0;
+      final plc = double.tryParse(plcCtrl.text) ?? 0.0;
+      final frc = double.tryParse(frcCtrl.text) ?? 0.0;
+      final dev = double.tryParse(devChargesCtrl.text) ?? 0.0;
+      final unitVal = bPrice + plc + frc + dev;
+      if (gstPercent > 0) {
+        gstCtrl.text = ((gstPercent / 100.0) * unitVal).toStringAsFixed(0);
+      }
+      if (stampDutyPercent > 0) {
+        stampDutyCtrl.text = ((stampDutyPercent / 100.0) * unitVal).toStringAsFixed(0);
+      }
+      final gst = double.tryParse(gstCtrl.text) ?? 0.0;
+      final stampDuty = double.tryParse(stampDutyCtrl.text) ?? 0.0;
+      final reg = double.tryParse(regChargesCtrl.text) ?? 0.0;
+      final maint = double.tryParse(maintenanceCtrl.text) ?? 0.0;
+      final other = double.tryParse(otherChargesCtrl.text) ?? 0.0;
 
-        grandTotal = bPrice + plc + frc + dev + gst + stampDuty + reg + maint + other;
-      });
+      grandTotal = unitVal + gst + stampDuty + reg + maint + other;
+    }
+
+    void recalculate(void Function(void Function()) setModalState) {
+      setModalState(applyPricing);
     }
 
     showDialog(
@@ -2417,8 +2514,61 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                                     if ((unit.baseRate ?? 0) > 0) {
                                       baseRateCtrl.text = unit.baseRate!.toStringAsFixed(0);
                                     }
-                                    plcCtrl.text = (unit.plc ?? 0).toStringAsFixed(0);
-                                    frcCtrl.text = (unit.frc ?? 0).toStringAsFixed(0);
+                                    applyUnitChargeRates(unit);
+                                    final areaNow = (unit.superBuiltUp ?? 0) > 0
+                                        ? unit.superBuiltUp!
+                                        : (unit.carpetArea ?? 0);
+                                    final rateNow = double.tryParse(baseRateCtrl.text) ?? 0.0;
+                                    plcCtrl.text = plcAmountFor(areaNow, rateNow).toStringAsFixed(0);
+                                    frcCtrl.text = frcAmountFor(areaNow, rateNow).toStringAsFixed(0);
+                                    if (devRate > 0) {
+                                      devChargesCtrl.text = devAmountFor(areaNow).toStringAsFixed(0);
+                                    }
+                                    gstPercent = 0;
+                                    stampDutyPercent = 0;
+                                    var gstAmt = 0.0;
+                                    var stampAmt = 0.0;
+                                    var regAmt = 0.0;
+                                    var otherAmt = 0.0;
+                                    var maintAmt = 0.0;
+                                    for (final t in unit.taxes) {
+                                      final upper = t.name.toUpperCase();
+                                      if (upper.contains('GST')) {
+                                        gstPercent = t.ratePercent;
+                                        gstAmt = t.amount;
+                                      } else if (upper.contains('STAMP')) {
+                                        stampDutyPercent = t.ratePercent;
+                                        stampAmt = t.amount;
+                                      } else if (upper.contains('REG')) {
+                                        regAmt += t.amount;
+                                      } else {
+                                        otherAmt += t.amount;
+                                      }
+                                    }
+                                    for (final m in unit.maintenance) {
+                                      maintAmt += m.amount;
+                                    }
+                                    if (maintenanceRatePerSqft > 0) {
+                                      maintAmt = (areaNow * maintenanceRatePerSqft) + maintenanceFixedVal;
+                                    }
+                                    for (final o in unit.otherCharges) {
+                                      otherAmt += o.amount;
+                                    }
+                                    gstCtrl.text = gstAmt.toStringAsFixed(0);
+                                    stampDutyCtrl.text = stampAmt.toStringAsFixed(0);
+                                    regChargesCtrl.text = regAmt.toStringAsFixed(0);
+                                    maintenanceCtrl.text = maintAmt.toStringAsFixed(0);
+                                    otherChargesCtrl.text = otherAmt.toStringAsFixed(0);
+                                    final unitValNow = (areaNow * rateNow) +
+                                        (double.tryParse(plcCtrl.text) ?? 0) +
+                                        (double.tryParse(frcCtrl.text) ?? 0) +
+                                        (double.tryParse(devChargesCtrl.text) ?? 0);
+                                    if (gstPercent <= 0 && gstAmt > 0 && unitValNow > 0) {
+                                      gstPercent = (gstAmt / unitValNow) * 100.0;
+                                    }
+                                    if (stampDutyPercent <= 0 && stampAmt > 0 && unitValNow > 0) {
+                                      stampDutyPercent = (stampAmt / unitValNow) * 100.0;
+                                    }
                                     setModalState(() {});
                                     recalculate(setModalState);
                                   },
@@ -2490,13 +2640,14 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               Expanded(
                                 child: TextField(
                                   controller: basePriceCtrl,
+                                  readOnly: true,
                                   keyboardType: TextInputType.number,
                                   decoration: const InputDecoration(
-                                    labelText: 'Base Price (₹)',
+                                    labelText: 'Base Price (₹) — auto',
+                                    helperText: 'Area × base rate',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
-                                  onChanged: (_) => recalculate(setModalState),
                                 ),
                               ),
                             ],
@@ -2507,11 +2658,12 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               Expanded(
                                 child: TextField(
                                   controller: plcCtrl,
+                                  readOnly: useProjectFormulas,
                                   keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'PLC (₹)',
+                                  decoration: InputDecoration(
+                                    labelText: useProjectFormulas ? 'PLC (₹) — auto' : 'PLC (₹)',
                                     isDense: true,
-                                    border: OutlineInputBorder(),
+                                    border: const OutlineInputBorder(),
                                   ),
                                   onChanged: (_) => recalculate(setModalState),
                                 ),
@@ -2520,11 +2672,14 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               Expanded(
                                 child: TextField(
                                   controller: frcCtrl,
+                                  readOnly: useProjectFormulas,
                                   keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Floor Rise Charge (FRC) (₹)',
+                                  decoration: InputDecoration(
+                                    labelText: useProjectFormulas
+                                        ? 'Floor Rise Charge (FRC) (₹) — auto'
+                                        : 'Floor Rise Charge (FRC) (₹)',
                                     isDense: true,
-                                    border: OutlineInputBorder(),
+                                    border: const OutlineInputBorder(),
                                   ),
                                   onChanged: (_) => recalculate(setModalState),
                                 ),
@@ -2533,11 +2688,14 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               Expanded(
                                 child: TextField(
                                   controller: devChargesCtrl,
+                                  readOnly: useProjectFormulas && devRate > 0,
                                   keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Dev. & Club Charges (₹)',
+                                  decoration: InputDecoration(
+                                    labelText: useProjectFormulas && devRate > 0
+                                        ? 'Dev. & Club Charges (₹) — auto'
+                                        : 'Dev. & Club Charges (₹)',
                                     isDense: true,
-                                    border: OutlineInputBorder(),
+                                    border: const OutlineInputBorder(),
                                   ),
                                   onChanged: (_) => recalculate(setModalState),
                                 ),
@@ -2550,10 +2708,11 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               Expanded(
                                 child: TextField(
                                   controller: gstCtrl,
+                                  readOnly: gstPercent > 0,
                                   keyboardType: TextInputType.number,
                                   decoration: InputDecoration(
                                     labelText: gstPercent > 0
-                                        ? 'GST (${gstPercent.toStringAsFixed(0)}%) (₹)'
+                                        ? 'GST (${gstPercent.toStringAsFixed(0)}%) (₹) — auto'
                                         : 'GST (₹)',
                                     isDense: true,
                                     border: const OutlineInputBorder(),
@@ -2565,10 +2724,11 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               Expanded(
                                 child: TextField(
                                   controller: stampDutyCtrl,
+                                  readOnly: stampDutyPercent > 0,
                                   keyboardType: TextInputType.number,
                                   decoration: InputDecoration(
                                     labelText: stampDutyPercent > 0
-                                        ? 'Stamp Duty (${stampDutyPercent.toStringAsFixed(1)}%) (₹)'
+                                        ? 'Stamp Duty (${stampDutyPercent.toStringAsFixed(1)}%) (₹) — auto'
                                         : 'Stamp Duty (₹)',
                                     isDense: true,
                                     border: const OutlineInputBorder(),
@@ -2597,11 +2757,14 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               Expanded(
                                 child: TextField(
                                   controller: maintenanceCtrl,
+                                  readOnly: maintenanceRatePerSqft > 0,
                                   keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Adv. Maintenance (₹)',
+                                  decoration: InputDecoration(
+                                    labelText: maintenanceRatePerSqft > 0
+                                        ? 'Adv. Maintenance (₹) — auto'
+                                        : 'Adv. Maintenance (₹)',
                                     isDense: true,
-                                    border: OutlineInputBorder(),
+                                    border: const OutlineInputBorder(),
                                   ),
                                   onChanged: (_) => recalculate(setModalState),
                                 ),
@@ -2790,8 +2953,9 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             );
                             return;
                           }
+                          applyPricing();
                           final proposalId = 'PROP-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
-                          final rev = isRevision ? lead.proposals.length + 1 : 1;
+                          final rev = lead.proposals.isEmpty ? 1 : (lead.proposals.map((p) => p.revision).fold<int>(0, (a, b) => a > b ? a : b) + 1);
 
                           final proposal = CrmProposal(
                             id: proposalId,
@@ -2895,6 +3059,17 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
 
                           // Switch to Quotations Tab
                           _tabController.animateTo(1);
+                          if (selectedUnitId != null && selectedUnitId!.isNotEmpty) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!context.mounted) return;
+                              _showHoldUnitForClientDialog(
+                                context,
+                                lead,
+                                proposal,
+                                promptAfterQuotation: true,
+                              );
+                            });
+                          }
                         },
                       ),
                     ],
@@ -2906,6 +3081,122 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
         },
       ),
     );
+  }
+
+  Future<void> _showHoldUnitForClientDialog(
+    BuildContext context,
+    CrmLead lead,
+    CrmProposal proposal, {
+    bool promptAfterQuotation = false,
+  }) async {
+    if (proposal.unitId.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This quotation has no linked unit to hold.')),
+      );
+      return;
+    }
+    if (proposal.isBooked || lead.status == CrmStatus.bookingConfirmed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This unit is already booked.')),
+      );
+      return;
+    }
+
+    DateTime expiry = DateTime.now().add(const Duration(days: 7));
+    final remarksCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(promptAfterQuotation ? 'Hold this unit for the client?' : 'Hold Unit'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Unit ${proposal.unitNo}${proposal.towerName.isNotEmpty ? ' · ${proposal.towerName}' : ''} will be marked HOLD for ${lead.name}. It will also show as Hold on the virtual building.',
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: expiry,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) setDlg(() => expiry = picked);
+                  },
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Hold until',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    child: Text(DateFormat('dd MMM yyyy').format(expiry)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: remarksCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, false),
+              child: Text(promptAfterQuotation ? 'Not now' : 'Cancel'),
+            ),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.lock_clock, size: 16),
+              label: const Text('Put On Hold'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFF59E0B),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dCtx, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    final remarks = remarksCtrl.text.trim();
+    remarksCtrl.dispose();
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await context.read<CrmRepository>().updateVirtualBuildingUnit({
+        'unitId': proposal.unitId,
+        'statusCode': 'HOLD',
+        'leadId': lead.id,
+        'heldByName': lead.name,
+        'heldByPhone': lead.phone,
+        'holdExpiryDate': DateFormat('yyyy-MM-dd').format(expiry),
+        'remarks': remarks,
+      });
+      if (!context.mounted) return;
+      context.read<CrmLeadsBloc>().add(const CrmLeadsRefreshRequested());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unit ${proposal.unitNo} is on hold for ${lead.name}.'),
+          backgroundColor: const Color(0xFFF59E0B),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not hold unit: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   // ===========================================================================
@@ -4901,6 +5192,7 @@ class _ClientProposalsGroupCard extends StatefulWidget {
   final Color goldColor;
   final VoidCallback onProposalUpdated;
   final VoidCallback onGenerateNewProposal;
+  final void Function(CrmProposal proposal) onHoldUnit;
 
   const _ClientProposalsGroupCard({
     super.key,
@@ -4913,6 +5205,7 @@ class _ClientProposalsGroupCard extends StatefulWidget {
     required this.goldColor,
     required this.onProposalUpdated,
     required this.onGenerateNewProposal,
+    required this.onHoldUnit,
   });
 
   @override
@@ -4999,34 +5292,9 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                     ],
                   ),
                 ),
-                // DROPDOWN for all proposals of this client
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: widget.isDark ? Colors.black.withValues(alpha: 0.3) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: widget.borderColor),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: NbDropdownButton<String>(
-                      value: _selectedProposalId,
-                      isDense: true,
-                      items: proposals.map((p) {
-                        return DropdownMenuItem<String>(
-                          value: p.id,
-                          child: Text(
-                            'Proposal #${p.id} (Rev ${p.revision}) — Unit ${p.unitNo} [${p.displayStatus}]',
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (newId) {
-                        if (newId != null) {
-                          setState(() => _selectedProposalId = newId);
-                        }
-                      },
-                    ),
-                  ),
+                Text(
+                  '${proposals.length} quotation${proposals.length == 1 ? '' : 's'}',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: widget.goldColor),
                 ),
                 const SizedBox(width: 8),
                 // Button to Generate New Proposal for this same client (hidden if booked)
@@ -5041,6 +5309,60 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
           ),
 
           const Divider(height: 1),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'All quotations for this client',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: widget.textMuted),
+                ),
+                const SizedBox(height: 8),
+                ...proposals.map((p) {
+                  final selected = p.id == selectedProposal.id;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InkWell(
+                      onTap: () => setState(() => _selectedProposalId = p.id),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? widget.goldColor.withValues(alpha: 0.14)
+                              : (widget.isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFC)),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: selected ? widget.goldColor : widget.borderColor,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Rev ${p.revision} · Unit ${p.unitNo} · ${p.displayStatus}',
+                                style: TextStyle(
+                                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '₹ ${NumberFormat("#,##,###").format(p.grandTotal)}',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
 
           // Selected Proposal Details Card
           Padding(
@@ -5083,7 +5405,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Unit #${selectedProposal.unitNo} (${selectedProposal.projectName} - ${selectedProposal.towerName})',
+                                'Unit #${selectedProposal.unitNo}${selectedProposal.towerName.isNotEmpty ? ' · ${selectedProposal.towerName}' : ''}',
                                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                               ),
                               const SizedBox(height: 3),
@@ -5234,6 +5556,12 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                         icon: const Icon(Icons.edit_note_rounded, size: 16),
                         label: const Text('New Revision'),
                         onPressed: widget.onGenerateNewProposal,
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.lock_clock, size: 16),
+                        label: const Text('Hold Unit'),
+                        onPressed: () => widget.onHoldUnit(selectedProposal),
                       ),
                     ],
 
@@ -6135,7 +6463,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('NB INFRA PROJECTS LTD.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFFC5A059))),
+                      const Text('Price Quotation', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFFC5A059))),
                       Text('Official Property Price Quotation', style: TextStyle(fontSize: 12, color: widget.textMuted)),
                     ],
                   ),
@@ -6152,7 +6480,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                       Text('Contact: ${proposal.clientPhone} • ${proposal.clientEmail}'),
                       Text('Address: ${proposal.clientAddress}'),
                       const SizedBox(height: 14),
-                      Text('Property: Unit ${proposal.unitNo}, ${proposal.towerName}, ${proposal.projectName}',
+                      Text('Property: Unit ${proposal.unitNo}${proposal.towerName.isNotEmpty ? ', ${proposal.towerName}' : ''}',
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                       Text('Type: ${proposal.unitType} • Super Built-Up: ${proposal.superBuiltUp} sq.ft'),
                       const Divider(height: 20),

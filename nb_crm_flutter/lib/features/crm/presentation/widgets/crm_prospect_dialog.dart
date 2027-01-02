@@ -32,6 +32,67 @@ Color crmProspectColor(String? value) {
   }
 }
 
+bool crmProspectMatches(String? prospect, String filter) {
+  final selected = filter.trim().toUpperCase();
+  if (selected.isEmpty || selected == 'ALL') return true;
+  final value = (prospect ?? '').trim().toUpperCase();
+  if (selected == 'UNSET') {
+    return value != 'HOT' && value != 'WARM' && value != 'COLD';
+  }
+  return value == selected;
+}
+
+class CrmProspectFilterBar extends StatelessWidget {
+  const CrmProspectFilterBar({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.compact = false,
+  });
+
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    const options = [
+      ('ALL', 'All prospects'),
+      ('HOT', 'Hot'),
+      ('WARM', 'Warm'),
+      ('COLD', 'Cold'),
+      ('UNSET', 'Not set'),
+    ];
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        for (final option in options)
+          FilterChip(
+            selected: value == option.$1,
+            label: Text(
+              option.$2,
+              style: TextStyle(
+                fontSize: compact ? 11 : 12,
+                fontWeight: value == option.$1 ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            avatar: option.$1 == 'ALL'
+                ? null
+                : CircleAvatar(
+                    radius: 5,
+                    backgroundColor: crmProspectColor(option.$1 == 'UNSET' ? null : option.$1),
+                  ),
+            selectedColor: crmProspectColor(option.$1 == 'UNSET' ? null : option.$1).withValues(alpha: 0.18),
+            checkmarkColor: crmProspectColor(option.$1 == 'UNSET' ? null : option.$1),
+            visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+            onSelected: (_) => onChanged(option.$1),
+          ),
+      ],
+    );
+  }
+}
+
 /// Required Cold / Warm / Hot picker used after a call and on every status update.
 Future<String?> showCrmProspectDialog(
   BuildContext context, {

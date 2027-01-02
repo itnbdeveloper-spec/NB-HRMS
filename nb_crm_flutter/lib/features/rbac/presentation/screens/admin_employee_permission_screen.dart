@@ -201,11 +201,20 @@ class _AdminEmployeePermissionScreenState
                       )
                     : (permState.catalog != null && permState.matrix != null)
                         ? PermissionMatrixPanel.employee(
-                            leading: _EmployeeHeader(
-                              name: titleName,
-                              roleName: permState.matrix?.roleName,
-                              overrideCount:
-                                  permState.matrix?.overrides.length ?? 0,
+                            leading: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _EmployeeHeader(
+                                  name: titleName,
+                                  roleName: permState.matrix?.roleName,
+                                  overrideCount:
+                                      permState.matrix?.overrides.length ?? 0,
+                                ),
+                                const SizedBox(height: 12),
+                                _EffectiveAccessSummary(
+                                  effective: permState.matrix!.effective,
+                                ),
+                              ],
                             ),
                             catalog: permState.catalog!,
                             roleBaseline: permState.matrix!.rolePermissions,
@@ -218,6 +227,84 @@ class _AdminEmployeePermissionScreenState
                         : const SizedBox.shrink(),
           );
         },
+      ),
+    );
+  }
+}
+
+class _EffectiveAccessSummary extends StatelessWidget {
+  const _EffectiveAccessSummary({required this.effective});
+
+  final Map<String, List<String>> effective;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final modules = effective.entries
+        .where((e) => e.value.isNotEmpty)
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFFC5A059).withValues(alpha: 0.15)
+              : const Color(0xFFCFD8DC),
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Access this user currently has',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 14,
+              color: isDark ? Colors.white : const Color(0xFF212F3D),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            modules.isEmpty
+                ? 'No modules are granted yet. Use the matrix below to allow access.'
+                : '${modules.length} module${modules.length == 1 ? '' : 's'} currently granted.',
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark ? Colors.white70 : const Color(0xFF64748B),
+            ),
+          ),
+          if (modules.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final entry in modules)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFC5A059).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${entry.key.replaceAll('_', ' ')} · ${entry.value.join(', ')}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? const Color(0xFFE2D6BE) : const Color(0xFF5C4818),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

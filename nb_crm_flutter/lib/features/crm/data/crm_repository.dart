@@ -303,6 +303,7 @@ class CrmRepository {
     String? binStatus,
     String? campaignId,
     String? leadSource,
+    String? prospect,
     int? telecallerId,
     DateTime? fromDate,
     DateTime? toDate,
@@ -319,6 +320,7 @@ class CrmRepository {
     if (binStatus != null && binStatus != 'ALL' && binStatus.isNotEmpty) query['binStatus'] = binStatus;
     if (campaignId != null && campaignId != 'ALL' && campaignId.isNotEmpty) query['campaignId'] = campaignId;
     if (leadSource != null && leadSource != 'ALL' && leadSource.isNotEmpty) query['leadSource'] = leadSource;
+    if (prospect != null && prospect != 'ALL' && prospect.isNotEmpty) query['prospect'] = prospect;
     if (telecallerId != null) query['telecallerId'] = telecallerId.toString();
     if (fromDate != null) query['fromDate'] = fromDate.toIso8601String();
     if (toDate != null) query['toDate'] = toDate.toIso8601String();

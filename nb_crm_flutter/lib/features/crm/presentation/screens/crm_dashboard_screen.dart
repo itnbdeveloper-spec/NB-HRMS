@@ -13,6 +13,7 @@ import '../../data/crm_repository.dart';
 import '../bloc/crm_dashboard_bloc.dart';
 import '../../domain/crm_models.dart';
 import '../widgets/crm_scope_selector.dart';
+import '../widgets/crm_prospect_dialog.dart';
 
 class CrmDashboardScreen extends StatelessWidget {
   const CrmDashboardScreen({super.key});
@@ -80,6 +81,8 @@ class _CrmDashboardView extends StatelessWidget {
     final auth = context.watch<AuthBloc>().state;
     final crmScope = context.watch<CrmRepository>().scope;
     final canReadPreSales = Permissions.canReadCrmPreSales(auth.permissions, auth.user?.role, crmScope);
+    final canReadSales = Permissions.canReadCrmSales(auth.permissions, auth.user?.role, crmScope);
+    final canReadVisitorDesk = Permissions.canReadCrmVisitorDesk(auth.permissions, auth.user?.role, crmScope);
     final canReadPostSales = Permissions.canReadCrmPostSales(auth.permissions, auth.user?.role, crmScope);
     final canAccessSettings = Permissions.hasPermission(auth.permissions, 'CRM_SETTINGS', 'WRITE') ||
         Permissions.isAdmin(auth.user?.role);
@@ -187,17 +190,27 @@ class _CrmDashboardView extends StatelessWidget {
                         Text(
                           'NB CRM Enterprise Hub',
                           style: TextStyle(
-                            fontSize: isSmall ? 17 : 20,
-                            fontWeight: FontWeight.w700,
+                            fontSize: isSmall ? 17 : 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
                             color: isDark ? Colors.white : const Color(0xFF1E293B),
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
-                          'Unified Lead Acquisition, Telephony, Follow-ups, and Sales Operations.',
+                          'Lead pipeline, prospect temperature, follow-ups, and sales operations.',
                           style: TextStyle(
                             fontSize: isSmall ? 12 : 13,
                             color: textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _dashboardDateLabel(),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryGold,
                           ),
                         ),
                       ],
@@ -477,8 +490,8 @@ class _CrmDashboardView extends StatelessWidget {
 
                       final crossAxisCount = isLarge ? 4 : (isMedium ? 3 : 2);
                       final childAspectRatio = isLarge
-                          ? 1.8
-                          : (isMedium ? 1.5 : (cardWidth < 360 ? 1.08 : (cardWidth < 420 ? 1.18 : 1.35)));
+                          ? 1.72
+                          : (isMedium ? 1.42 : (cardWidth < 360 ? 1.02 : (cardWidth < 420 ? 1.12 : 1.28)));
 
                       return GridView.count(
                         crossAxisCount: crossAxisCount,
@@ -556,6 +569,16 @@ class _CrmDashboardView extends StatelessWidget {
                       ),
                     ),
                     gridWidget,
+                    const SizedBox(height: 16),
+                    _buildProspectPipeline(
+                      context,
+                      kpi: kpi,
+                      isDark: isDark,
+                      cardBg: cardBg,
+                      borderColor: borderColor,
+                      textMuted: textMuted,
+                      canOpenPreSales: canReadPreSales,
+                    ),
                   ],
                 );
               })(),
@@ -797,6 +820,32 @@ class _CrmDashboardView extends StatelessWidget {
                       borderColor: borderColor,
                       textMuted: textMuted,
                     ),
+                  if (canReadSales)
+                    _buildModuleTile(
+                      context,
+                      title: 'Sales',
+                      description: 'Assigned clients, quotations, holds, and booking confirmation.',
+                      icon: Icons.handshake_rounded,
+                      color: const Color(0xFFC5A059),
+                      route: '/crm/sales',
+                      isDark: isDark,
+                      cardBg: cardBg,
+                      borderColor: borderColor,
+                      textMuted: textMuted,
+                    ),
+                  if (canReadVisitorDesk)
+                    _buildModuleTile(
+                      context,
+                      title: 'Visitor Desk',
+                      description: 'Walk-ins, site visits, and front-desk lead capture.',
+                      icon: Icons.badge_rounded,
+                      color: const Color(0xFF0F766E),
+                      route: '/crm/visitor-desk',
+                      isDark: isDark,
+                      cardBg: cardBg,
+                      borderColor: borderColor,
+                      textMuted: textMuted,
+                    ),
                   if (canReadPostSales)
                     _buildModuleTile(
                       context,
@@ -885,6 +934,128 @@ class _CrmDashboardView extends StatelessWidget {
 );
 }
 
+  String _dashboardDateLabel() {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final now = DateTime.now();
+    return '${days[now.weekday - 1]}, ${now.day} ${months[now.month - 1]} ${now.year}';
+  }
+
+  Widget _buildProspectPipeline(
+    BuildContext context, {
+    required CrmKpiMetrics kpi,
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textMuted,
+    required bool canOpenPreSales,
+  }) {
+    final items = [
+      ('HOT', 'Hot', kpi.hotLeads, crmProspectColor('HOT')),
+      ('WARM', 'Warm', kpi.warmLeads, crmProspectColor('WARM')),
+      ('COLD', 'Cold', kpi.coldLeads, crmProspectColor('COLD')),
+      ('UNSET', 'Not set', kpi.unsetProspectLeads, crmProspectColor(null)),
+    ];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Prospect pipeline',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: isDark ? Colors.white : const Color(0xFF1E293B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Filter leads by Cold, Warm, or Hot across CRM.',
+            style: TextStyle(fontSize: 12, color: textMuted),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stacked = constraints.maxWidth < 640;
+              final tiles = items.map((item) {
+                return InkWell(
+                  onTap: canOpenPreSales
+                      ? () => context.go('/crm/pre-sales?tab=0&prospect=${item.$1}')
+                      : null,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: item.$4.withValues(alpha: isDark ? 0.16 : 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: item.$4.withValues(alpha: 0.28)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(color: item.$4, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            item.$2,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? Colors.white : const Color(0xFF1E293B),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${item.$3}',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: item.$4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList();
+              if (stacked) {
+                return Column(
+                  children: [
+                    for (var i = 0; i < tiles.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      tiles[i],
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  for (var i = 0; i < tiles.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(child: tiles[i]),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildKpiCard(
     BuildContext context, {
     required String title,
@@ -937,7 +1108,7 @@ class _CrmDashboardView extends StatelessWidget {
                 onTap: onTap,
                 borderRadius: BorderRadius.circular(14),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1014,7 +1185,7 @@ class _CrmDashboardView extends StatelessWidget {
                                   child: Text(
                                     value,
                                     style: TextStyle(
-                                      fontSize: 20,
+                                      fontSize: 22,
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: -0.5,
                                       color: isDark ? Colors.white : const Color(0xFF1E293B),

@@ -2057,6 +2057,10 @@ class CrmKpiMetrics {
   final int missedCalls;
   final int totalTalkTimeMinutes;
   final double conversionRate;
+  final int hotLeads;
+  final int warmLeads;
+  final int coldLeads;
+  final int unsetProspectLeads;
   final bool isPersonal;
 
   const CrmKpiMetrics({
@@ -2072,6 +2076,10 @@ class CrmKpiMetrics {
     this.missedCalls = 0,
     this.totalTalkTimeMinutes = 0,
     this.conversionRate = 0.0,
+    this.hotLeads = 0,
+    this.warmLeads = 0,
+    this.coldLeads = 0,
+    this.unsetProspectLeads = 0,
     this.isPersonal = false,
   });
 
@@ -2091,6 +2099,10 @@ class CrmKpiMetrics {
       missedCalls: (json['missedCalls'] as num?)?.toInt() ?? 0,
       totalTalkTimeMinutes: (json['totalTalkTimeMinutes'] as num?)?.toInt() ?? 0,
       conversionRate: (json['conversionRate'] as num?)?.toDouble() ?? 0.0,
+      hotLeads: (json['hotLeads'] as num?)?.toInt() ?? 0,
+      warmLeads: (json['warmLeads'] as num?)?.toInt() ?? 0,
+      coldLeads: (json['coldLeads'] as num?)?.toInt() ?? 0,
+      unsetProspectLeads: (json['unsetProspectLeads'] as num?)?.toInt() ?? 0,
       isPersonal: json['isPersonal'] == true,
     );
   }

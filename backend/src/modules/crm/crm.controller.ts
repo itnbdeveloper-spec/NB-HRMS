@@ -285,6 +285,7 @@ export const crmController = {
         binStatus: req.query.binStatus as string,
         campaignId: req.query.campaignId as string,
         leadSource: req.query.leadSource as string,
+        prospect: req.query.prospect as string,
         telecallerId: req.query.telecallerId ? parseInt(req.query.telecallerId as string, 10) : undefined,
         fromDate: (req.query.fromDate || req.query.startDate) as string,
         toDate: (req.query.toDate || req.query.endDate) as string,

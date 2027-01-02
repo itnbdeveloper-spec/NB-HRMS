@@ -711,6 +711,7 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               initialStatusFilter: state.uri.queryParameters['status'],
               initialFlowFilter: state.uri.queryParameters['flow'],
               initialCallStatus: state.uri.queryParameters['callStatus'],
+              initialProspectFilter: state.uri.queryParameters['prospect'],
             ),
           ),
           GoRoute(

@@ -375,8 +375,8 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
             ),
           ),
           child: Text(
-            'Open any employee to edit their full permission matrix. '
-            'Overrides cycle Inherit → Allow → Deny relative to their role.',
+            'Open any employee except admin to see exactly what access they currently have, '
+            'then edit their permission matrix. Overrides cycle Inherit → Allow → Deny relative to their role.',
             style: TextStyle(
               color: isDark ? Colors.white70 : const Color(0xFF212F3D),
               fontSize: 12,

@@ -44,6 +44,7 @@ class CrmPreSalesScreen extends StatelessWidget {
     this.initialStatusFilter,
     this.initialFlowFilter,
     this.initialCallStatus,
+    this.initialProspectFilter,
   });
 
   /// From notification deep-link: `/crm/pre-sales?leadId=...&scope=...`
@@ -53,6 +54,7 @@ class CrmPreSalesScreen extends StatelessWidget {
   final String? initialStatusFilter;
   final String? initialFlowFilter;
   final String? initialCallStatus;
+  final String? initialProspectFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +73,7 @@ class CrmPreSalesScreen extends StatelessWidget {
         initialStatusFilter: initialStatusFilter,
         initialFlowFilter: initialFlowFilter,
         initialCallStatus: initialCallStatus,
+        initialProspectFilter: initialProspectFilter,
       ),
     );
   }
@@ -83,6 +86,7 @@ class _CrmPreSalesView extends StatefulWidget {
     this.initialStatusFilter,
     this.initialFlowFilter,
     this.initialCallStatus,
+    this.initialProspectFilter,
   });
 
   final String? focusLeadId;
@@ -90,6 +94,7 @@ class _CrmPreSalesView extends StatefulWidget {
   final String? initialStatusFilter;
   final String? initialFlowFilter;
   final String? initialCallStatus;
+  final String? initialProspectFilter;
 
   @override
   State<_CrmPreSalesView> createState() => _CrmPreSalesViewState();
@@ -119,6 +124,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
   String _leadsPageFilterKey = '';
   String? _focusLeadId;
   bool _focusLeadHandled = false;
+  String _prospectFilter = 'ALL';
   bool _isFullScreenActive = false;
   bool? _cardViewPreference;
 
@@ -127,6 +133,13 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     super.initState();
     _focusLeadId = widget.focusLeadId?.trim();
     if (_focusLeadId != null && _focusLeadId!.isEmpty) _focusLeadId = null;
+    final initialProspect = (widget.initialProspectFilter ?? '').trim().toUpperCase();
+    if (initialProspect == 'HOT' ||
+        initialProspect == 'WARM' ||
+        initialProspect == 'COLD' ||
+        initialProspect == 'UNSET') {
+      _prospectFilter = initialProspect;
+    }
     final initialTab = (widget.initialTabIndex != null && widget.initialTabIndex! >= 0 && widget.initialTabIndex! < 4)
         ? widget.initialTabIndex!
         : 0;
@@ -650,6 +663,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         final end = DateTime(state.toDate!.year, state.toDate!.month, state.toDate!.day, 23, 59, 59, 999);
         if (l.createdAt.isAfter(end)) return false;
       }
+      if (!crmProspectMatches(l.prospect, _prospectFilter)) return false;
       if (!canSeeAllLeads) {
         final personallyMine = userEmployeeId != null &&
             (l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId);
@@ -1749,6 +1763,14 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     ),
                     buildDateFilterBar(),
                   ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                child: CrmProspectFilterBar(
+                  value: _prospectFilter,
+                  compact: true,
+                  onChanged: (val) => setState(() => _prospectFilter = val),
                 ),
               ),
             ],
@@ -15085,7 +15107,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     String? prospect,
   }) async {
     var selectedProspect = prospect;
-    if (selectedProspect == null || selectedProspect.isEmpty) {
+    final skipProspect = status.toUpperCase() == 'NOT_INTERESTED';
+    if (!skipProspect && (selectedProspect == null || selectedProspect.isEmpty)) {
       selectedProspect = await showCrmProspectDialog(
         context,
         title: 'Prospect',
@@ -15392,6 +15415,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
     if (state.selectedProjectId != null && state.selectedProjectId != 'ALL') count++;
     if (state.selectedCampaignId != null && state.selectedCampaignId != 'ALL') count++;
     if (state.statusFilter != 'ALL') count++;
+    if (widget.parentState._prospectFilter != 'ALL') count++;
     if (state.datePreset != 'all' || state.fromDate != null || state.toDate != null) count++;
     if (state.search.isNotEmpty) count++;
     return count;
@@ -15416,6 +15440,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
     bloc.add(const CrmLeadsCampaignSelected(null));
     bloc.add(const CrmLeadsStatusFilterChanged('ALL'));
     bloc.add(const CrmLeadsDateFilterChanged(datePreset: 'all'));
+    widget.parentState.setState(() => widget.parentState._prospectFilter = 'ALL');
     setState(() {});
   }
 
@@ -15520,6 +15545,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
             final end = DateTime(state.toDate!.year, state.toDate!.month, state.toDate!.day, 23, 59, 59, 999);
             if (l.createdAt.isAfter(end)) return false;
           }
+          if (!crmProspectMatches(l.prospect, widget.parentState._prospectFilter)) return false;
           if (!canSeeAllLeads) {
             final personallyMine = userEmployeeId != null &&
                 (l.assignedToId == userEmployeeId || l.telecallerId == userEmployeeId);

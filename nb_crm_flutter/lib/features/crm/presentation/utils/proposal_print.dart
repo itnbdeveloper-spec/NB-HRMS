@@ -163,9 +163,8 @@ void printProposalQuotation({
     <!-- Header Letterhead -->
     <div style="display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 16px; border-bottom: 2px solid #0f172a;">
       <div>
-        <div style="font-size: 24px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;">NB INFRA PROJECTS LTD.</div>
+        <div style="font-size: 24px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;">Price Quotation</div>
         <div style="font-size: 13px; font-weight: 600; color: #b45309; text-transform: uppercase; margin-top: 2px;">Official Property Price Quotation</div>
-        <div style="font-size: 11px; color: #64748b; margin-top: 3px;">Real Estate & Infrastructure Development</div>
       </div>
       <div style="text-align: right; font-size: 11.5px; color: #334155;">
         <div><strong>Proposal Ref:</strong> <span style="font-family: monospace;">#${proposal.id}</span> (Rev ${proposal.revision})</div>
@@ -203,11 +202,7 @@ void printProposalQuotation({
         </div>
         <table style="width: 100%; font-size: 11.5px; border-collapse: collapse;">
           <tr>
-            <td style="color: #64748b; width: 110px; padding: 2px 0;">Project:</td>
-            <td style="font-weight: 700; color: #0f172a;">${proposal.projectName}</td>
-          </tr>
-          <tr>
-            <td style="color: #64748b; padding: 2px 0;">Tower / Unit:</td>
+            <td style="color: #64748b; width: 110px; padding: 2px 0;">Tower / Unit:</td>
             <td style="font-weight: 700;">${proposal.towerName} • Unit #${proposal.unitNo}</td>
           </tr>
           <tr>
@@ -318,7 +313,6 @@ void printProposalQuotation({
         <div style="border-top: 1px solid #0f172a; padding-top: 6px;">
           <div style="font-weight: 700; font-size: 11.5px; color: #0f172a;">${proposal.createdByName ?? 'Sales Executive'}</div>
           <div style="font-size: 10px; color: #64748b;">Authorized Sales Consultant</div>
-          <div style="font-size: 10px; color: #64748b; margin-top: 2px;">NB Infra Projects LTD.</div>
         </div>
       </div>
 

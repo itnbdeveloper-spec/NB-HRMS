@@ -95,6 +95,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
   String _selectedCampaignId = 'ALL';
   String _selectedStatus = 'ALL';
   String _selectedSource = 'ALL';
+  String _selectedProspect = 'ALL';
   int _currentPage = 1;
   int _pageSize = 50;
 
@@ -157,6 +158,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
         binStatus: _binFilter,
         campaignId: _selectedCampaignId == 'ALL' ? null : _selectedCampaignId,
         leadSource: _selectedSource == 'ALL' ? null : _selectedSource,
+        prospect: _selectedProspect == 'ALL' ? null : _selectedProspect,
         page: _currentPage,
         limit: _pageSize,
       );
@@ -281,8 +283,11 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
 
   Future<void> _updateLeadStatus(CrmLead lead, CrmStatus nextStatus) async {
     if (lead.status == nextStatus) return;
-    final prospect = await requireCrmProspect(context, lead: lead, source: 'STATUS');
-    if (prospect == null || !mounted) return;
+    String? prospect;
+    if (nextStatus != CrmStatus.notInterested) {
+      prospect = await requireCrmProspect(context, lead: lead, source: 'STATUS');
+      if (prospect == null || !mounted) return;
+    }
     try {
       await context.read<CrmRepository>().updateLeadStatus(
             lead.id,
@@ -1994,8 +1999,28 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                 isDark: isDark,
               ),
 
+              _buildDropdownFilter(
+                label: 'Prospect',
+                value: _selectedProspect,
+                items: const [
+                  DropdownMenuItem(value: 'ALL', child: Text('All Prospects', style: TextStyle(fontSize: 11.5))),
+                  DropdownMenuItem(value: 'HOT', child: Text('Hot', style: TextStyle(fontSize: 11.5))),
+                  DropdownMenuItem(value: 'WARM', child: Text('Warm', style: TextStyle(fontSize: 11.5))),
+                  DropdownMenuItem(value: 'COLD', child: Text('Cold', style: TextStyle(fontSize: 11.5))),
+                  DropdownMenuItem(value: 'UNSET', child: Text('Not set', style: TextStyle(fontSize: 11.5))),
+                ],
+                onChanged: (val) {
+                  setState(() {
+                    _selectedProspect = val ?? 'ALL';
+                    _currentPage = 1;
+                  });
+                  _fetchData();
+                },
+                isDark: isDark,
+              ),
+
               // Reset filters button
-              if (_searchQuery.isNotEmpty || _selectedCampaignId != 'ALL' || _selectedStatus != 'ALL' || _selectedSource != 'ALL' || _binFilter != 'ALL')
+              if (_searchQuery.isNotEmpty || _selectedCampaignId != 'ALL' || _selectedStatus != 'ALL' || _selectedSource != 'ALL' || _selectedProspect != 'ALL' || _binFilter != 'ALL')
                 TextButton.icon(
                   onPressed: () {
                     _searchController.clear();
@@ -2005,6 +2030,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                       _selectedCampaignId = 'ALL';
                       _selectedStatus = 'ALL';
                       _selectedSource = 'ALL';
+                      _selectedProspect = 'ALL';
                       _currentPage = 1;
                     });
                     _fetchData();

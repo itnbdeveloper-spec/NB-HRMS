@@ -14,6 +14,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
 import '../widgets/crm_scope_selector.dart';
+import '../widgets/crm_prospect_dialog.dart';
 
 class CrmPostSalesScreen extends StatefulWidget {
   const CrmPostSalesScreen({super.key});
@@ -28,6 +29,7 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
   bool _loading = true;
   String? _error;
   CrmLead? _selected;
+  String _prospectFilter = 'ALL';
 
   @override
   void initState() {
@@ -74,8 +76,9 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
 
   List<CrmLead> get _filtered {
     final q = _searchController.text.trim().toLowerCase();
-    if (q.isEmpty) return _bookings;
     return _bookings.where((l) {
+      if (!crmProspectMatches(l.prospect, _prospectFilter)) return false;
+      if (q.isEmpty) return true;
       final snap = l.customFields['bookedProposalSnapshot'];
       final unit = snap is Map ? (snap['unitNo']?.toString() ?? '') : '';
       final project = snap is Map ? (snap['projectName']?.toString() ?? '') : '';
@@ -217,6 +220,12 @@ class _CrmPostSalesScreenState extends State<CrmPostSalesScreen> {
             filled: true,
             fillColor: cardBg,
           ),
+        ),
+        const SizedBox(height: 10),
+        CrmProspectFilterBar(
+          value: _prospectFilter,
+          compact: true,
+          onChanged: (val) => setState(() => _prospectFilter = val),
         ),
         const SizedBox(height: 10),
         Text(
