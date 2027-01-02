@@ -658,6 +658,33 @@ class CrmRepository {
     return {'status': 'success'};
   }
 
+  /// Admin-only: move selected leads to another campaign with audit trail and optional column sync.
+  Future<Map<String, dynamic>> bulkMoveLeadsToCampaign({
+    required List<String> leadIds,
+    required String targetCampaignId,
+    bool preserveAllocation = true,
+    bool syncColumns = true,
+    String? reason,
+    String? remarks,
+  }) async {
+    final res = await _dio.dio.post<Map<String, dynamic>>(
+      'crm/leads/bulk-move-campaign',
+      data: {
+        'leadIds': leadIds,
+        'targetCampaignId': targetCampaignId,
+        'preserveAllocation': preserveAllocation,
+        'syncColumns': syncColumns,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+        if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      },
+    );
+    notifyLeadMutated();
+    if (res.data != null && res.data!['data'] is Map) {
+      return Map<String, dynamic>.from(res.data!['data'] as Map);
+    }
+    return {'status': 'success'};
+  }
+
   Future<CrmLead> updateLeadStatus(
     String leadId, {
     required String status,

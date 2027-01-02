@@ -304,6 +304,7 @@ crmRouter.post('/leads/merge', generalCrmGuard, crmController.mergeLeads);
 crmRouter.post('/leads/import-excel/preview', generalCrmGuard, crmAdminGuard, upload.single('file'), crmController.previewExcelImport);
 crmRouter.post('/leads/import-excel', generalCrmGuard, crmAdminGuard, upload.single('file'), crmController.importExcel);
 crmRouter.post('/leads/bulk-bin', generalCrmGuard, crmAdminGuard, crmController.bulkMoveLeadsToBin);
+crmRouter.post('/leads/bulk-move-campaign', generalCrmGuard, crmAdminGuard, crmController.bulkMoveLeadsToCampaign);
 crmRouter.get('/leads/excel-import-batches', generalCrmGuard, crmAdminGuard, crmController.listExcelImportBatches);
 crmRouter.post('/leads/excel-import-batches/revert', generalCrmGuard, crmAdminGuard, crmController.revertExcelImportBatch);
 crmRouter.post(

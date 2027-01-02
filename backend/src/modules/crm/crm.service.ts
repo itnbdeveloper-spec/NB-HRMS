@@ -4742,6 +4742,185 @@ export const crmService = {
     return { moved, failed: ids.length - moved, errors: errors.slice(0, 10) };
   },
 
+  async bulkMoveLeadsToCampaign(
+    input: {
+      leadIds: string[];
+      targetCampaignId: string;
+      preserveAllocation?: boolean;
+      syncColumns?: boolean;
+      remarks?: string;
+      reason?: string;
+    },
+    userContext?: { userId?: string; employeeId?: number; role?: string; name?: string },
+  ) {
+    const ids = [...new Set((input.leadIds || []).map(String).filter(Boolean))];
+    if (!ids.length) throw new Error('No leads selected');
+    const targetCampaignId = String(input.targetCampaignId || '').trim();
+    if (!targetCampaignId) throw new Error('Target campaign is required');
+
+    const roleUpper = String(userContext?.role || '').toUpperCase();
+    const isAdmin =
+      isAdminRole(userContext?.role) ||
+      ['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'ITADMIN'].some((r) =>
+        roleUpper.includes(r),
+      );
+    if (!isAdmin) throw new Error('Only admins can move leads across campaigns');
+
+    const targetCampaign = await prisma.crmCampaign.findUnique({
+      where: { id: targetCampaignId },
+      include: { project: { select: { name: true } } },
+    });
+    if (!targetCampaign || !targetCampaign.isActive) {
+      throw new Error('Target campaign not found or inactive');
+    }
+
+    const leads = await prisma.crmLead.findMany({
+      where: { id: { in: ids }, isDeleted: false },
+      include: { campaign: { select: { id: true, name: true, code: true } } },
+    });
+
+    const preserveAllocation = input.preserveAllocation !== false;
+    const syncColumns = input.syncColumns !== false;
+    const actorLabel =
+      userContext?.name ||
+      (userContext?.employeeId ? `Employee #${userContext.employeeId}` : null) ||
+      userContext?.userId ||
+      'ADMIN';
+
+    let syncedColumnsCount = 0;
+    if (syncColumns && leads.length > 0) {
+      const sourceCampaignIds = [
+        ...new Set(leads.map((l) => l.campaignId).filter((cid): cid is string => Boolean(cid && cid !== targetCampaignId))),
+      ];
+      const existingTargetCols = await prisma.crmColumnConfig.findMany({
+        where: { campaignId: targetCampaignId, module: targetCampaign.module || 'PRE_SALES' },
+        select: { columnKey: true, displayOrder: true },
+      });
+      const targetKeys = new Set(existingTargetCols.map((c) => c.columnKey));
+      let maxOrder = existingTargetCols.reduce((m, c) => Math.max(m, c.displayOrder || 0), 0);
+
+      if (sourceCampaignIds.length > 0) {
+        const sourceCols = await prisma.crmColumnConfig.findMany({
+          where: {
+            campaignId: { in: sourceCampaignIds },
+            module: targetCampaign.module || 'PRE_SALES',
+            isActive: true,
+          },
+          orderBy: { displayOrder: 'asc' },
+        });
+        for (const sc of sourceCols) {
+          if (targetKeys.has(sc.columnKey)) continue;
+          await prisma.crmColumnConfig.create({
+            data: {
+              scope: targetCampaign.scope,
+              module: targetCampaign.module || 'PRE_SALES',
+              campaignId: targetCampaignId,
+              columnKey: sc.columnKey,
+              label: sc.label,
+              dataType: sc.dataType,
+              options: sc.options ?? undefined,
+              isRequired: false,
+              isSystem: sc.isSystem,
+              isVisibleInTable: sc.isVisibleInTable,
+              displayOrder: ++maxOrder,
+              isActive: true,
+            },
+          });
+          targetKeys.add(sc.columnKey);
+          syncedColumnsCount++;
+        }
+      }
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    let movedCount = 0;
+    let skippedSameCampaign = 0;
+
+    for (const lead of leads) {
+      if (lead.campaignId === targetCampaignId) {
+        skippedSameCampaign++;
+        continue;
+      }
+
+      const prevCf =
+        lead.customFields && typeof lead.customFields === 'object'
+          ? { ...(lead.customFields as Record<string, any>) }
+          : {};
+      const fromCampaignName = lead.campaign?.name || 'Unassigned Campaign';
+      const moveReason = input.reason || input.remarks || null;
+
+      let nextCf = appendLeadEvent(prevCf, {
+        type: 'CAMPAIGN_MOVED',
+        summary: `Moved from "${fromCampaignName}" to "${targetCampaign.name}"${moveReason ? ` (${moveReason})` : ''}`,
+        by: String(actorLabel),
+        at: nowIso,
+        meta: {
+          fromCampaignId: lead.campaignId,
+          fromCampaignName,
+          toCampaignId: targetCampaign.id,
+          toCampaignName: targetCampaign.name,
+          reason: input.reason || null,
+          remarks: input.remarks || null,
+          preserveAllocation,
+        },
+      });
+
+      const moveHistory = Array.isArray(nextCf.campaignMoveHistory) ? [...nextCf.campaignMoveHistory] : [];
+      moveHistory.unshift({
+        at: nowIso,
+        by: String(actorLabel),
+        fromCampaignId: lead.campaignId,
+        fromCampaignName,
+        toCampaignId: targetCampaign.id,
+        toCampaignName: targetCampaign.name,
+        reason: input.reason || null,
+        remarks: input.remarks || null,
+      });
+      nextCf.campaignMoveHistory = moveHistory.slice(0, 25);
+      nextCf.lastCampaignMovedAt = nowIso;
+      nextCf.lastCampaignMovedBy = String(actorLabel);
+
+      if (!preserveAllocation) {
+        delete nextCf.allocatedAt;
+        delete nextCf.campaignDedicatedAllocation;
+        delete nextCf.excelDedicatedAllocation;
+        delete nextCf.dedicatedTelecallerId;
+      }
+
+      await prisma.crmLead.update({
+        where: { id: lead.id },
+        data: {
+          campaignId: targetCampaignId,
+          scope: targetCampaign.scope,
+          ...(!preserveAllocation && lead.status !== 'BOOKING_CONFIRMED'
+            ? {
+                telecallerId: null,
+                assignedToId: null,
+                status: CrmLeadStatus.NOT_STARTED,
+              }
+            : {}),
+          customFields: nextCf,
+          updatedAt: now,
+        },
+      });
+      movedCount++;
+    }
+
+    return {
+      movedCount,
+      skippedSameCampaign,
+      skippedNotFound: Math.max(0, ids.length - leads.length),
+      syncedColumnsCount,
+      targetCampaign: {
+        id: targetCampaign.id,
+        name: targetCampaign.name,
+        code: targetCampaign.code,
+        projectName: targetCampaign.project?.name || null,
+      },
+    };
+  },
+
   async revertExcelImportBatch(
     importBatchId: string,
     userContext?: { userId?: string; employeeId?: number; role?: string },

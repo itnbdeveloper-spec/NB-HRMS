@@ -748,49 +748,76 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.35)),
               ),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  const Icon(Icons.checklist_rounded, size: 18, color: Color(0xFF6366F1)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${_bulkTransferSelectedIds.length} lead${_bulkTransferSelectedIds.length == 1 ? '' : 's'} selected for bulk transfer',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF6366F1),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.checklist_rounded, size: 18, color: Color(0xFF6366F1)),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${_bulkTransferSelectedIds.length} lead${_bulkTransferSelectedIds.length == 1 ? '' : 's'} selected',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF6366F1),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  TextButton(
-                    onPressed: () => setState(() => _bulkTransferSelectedIds.clear()),
-                    child: const Text('Clear'),
-                  ),
-                  const SizedBox(width: 4),
-                  FilledButton.icon(
-                    onPressed: () => _showBulkTransferLeadsModal(
-                      context,
-                      filteredLeads
-                          .where((l) => _bulkTransferSelectedIds.contains(l.id))
-                          .toList(),
-                      salesUsers,
-                    ),
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 16),
-                    label: const Text('Transfer Selected'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF6366F1),
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: () => _bulkDeleteSelectedLeads(context),
-                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                    label: Text('Delete ${_bulkTransferSelectedIds.length}'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFDC2626),
-                      foregroundColor: Colors.white,
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: () => setState(() => _bulkTransferSelectedIds.clear()),
+                        child: const Text('Clear'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => _showBulkMoveCampaignModal(
+                          context,
+                          filteredLeads
+                              .where((l) => _bulkTransferSelectedIds.contains(l.id))
+                              .toList(),
+                          state.campaigns,
+                        ),
+                        icon: const Icon(Icons.drive_file_move_outlined, size: 16),
+                        label: const Text('Move to Campaign'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0D9488),
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => _showBulkTransferLeadsModal(
+                          context,
+                          filteredLeads
+                              .where((l) => _bulkTransferSelectedIds.contains(l.id))
+                              .toList(),
+                          salesUsers,
+                        ),
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                        label: const Text('Transfer Selected'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF6366F1),
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => _bulkDeleteSelectedLeads(context),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                        label: Text('Delete ${_bulkTransferSelectedIds.length}'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFDC2626),
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -10973,6 +11000,310 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       return;
     }
     bloc.add(CrmLeadsFlowCampaignPicked(picked.isEmpty ? null : picked));
+  }
+
+  Future<void> _showBulkMoveCampaignModal(
+    BuildContext context,
+    List<CrmLead> selectedLeads,
+    List<CrmCampaign> campaigns,
+  ) async {
+    final ids = _bulkTransferSelectedIds.toList();
+    if (ids.isEmpty) return;
+
+    final activeCampaigns = campaigns.where((c) => c.isActive).toList();
+    if (activeCampaigns.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No active campaigns available to move leads into'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    final campaignNameById = <String, String>{
+      for (final c in campaigns) c.id: c.name,
+    };
+    final sourceBreakdown = <String, int>{};
+    for (final l in selectedLeads) {
+      final cname = (l.campaignId != null && campaignNameById.containsKey(l.campaignId))
+          ? campaignNameById[l.campaignId]!
+          : 'Unassigned';
+      sourceBreakdown[cname] = (sourceBreakdown[cname] ?? 0) + 1;
+    }
+
+    String? targetCampaignId;
+    if (activeCampaigns.length == 1) {
+      targetCampaignId = activeCampaigns.first.id;
+    } else {
+      final firstSourceId = selectedLeads.isNotEmpty ? selectedLeads.first.campaignId : null;
+      final candidate = activeCampaigns.where((c) => c.id != firstSourceId).toList();
+      targetCampaignId = (candidate.isNotEmpty ? candidate.first : activeCampaigns.first).id;
+    }
+
+    bool preserveAllocation = true;
+    bool syncColumns = true;
+    bool isSubmitting = false;
+    String? errorMsg;
+    final reasonCtrl = TextEditingController();
+
+    await showDialog(
+      context: context,
+      barrierDismissible: !isSubmitting,
+      builder: (dialogCtx) {
+        final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
+        final textMuted = isDark ? Colors.white60 : const Color(0xFF64748B);
+        final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.drive_file_move_outlined, color: Color(0xFF0D9488), size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Move Leads to Another Campaign',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          '${ids.length} lead(s) selected',
+                          style: TextStyle(fontSize: 12, color: textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 500),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (sourceBreakdown.isNotEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF1E293B).withValues(alpha: 0.6)
+                                : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Source:',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: textMuted),
+                              ),
+                              ...sourceBreakdown.entries.map(
+                                (e) => Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  label: Text('${e.key} (${e.value})', style: const TextStyle(fontSize: 11)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      const Text(
+                        'Destination Campaign',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      NbDropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: targetCampaignId,
+                        decoration: InputDecoration(
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          isDense: true,
+                        ),
+                        items: activeCampaigns.map((c) {
+                          final projectLabel = (c.projectName != null && c.projectName!.isNotEmpty)
+                              ? ' • ${c.projectName}'
+                              : '';
+                          return DropdownMenuItem<String>(
+                            value: c.id,
+                            child: Text(
+                              '${c.name}$projectLabel',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: isSubmitting
+                            ? null
+                            : (val) => setModalState(() {
+                                  targetCampaignId = val;
+                                  errorMsg = null;
+                                }),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Allocation Handling',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      RadioListTile<bool>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: true,
+                        groupValue: preserveAllocation,
+                        title: const Text(
+                          'Keep existing Telecaller & Salesperson',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'Recommended: preserves current owners, status, and follow-ups',
+                          style: TextStyle(fontSize: 11, color: textMuted),
+                        ),
+                        onChanged: isSubmitting
+                            ? null
+                            : (v) => setModalState(() => preserveAllocation = v ?? true),
+                      ),
+                      RadioListTile<bool>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: false,
+                        groupValue: preserveAllocation,
+                        title: const Text(
+                          'Reset to Waiting List (Unassigned)',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'Clears telecaller & salesperson (except confirmed bookings)',
+                          style: TextStyle(fontSize: 11, color: textMuted),
+                        ),
+                        onChanged: isSubmitting
+                            ? null
+                            : (v) => setModalState(() => preserveAllocation = v ?? false),
+                      ),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: syncColumns,
+                        title: const Text(
+                          'Sync custom columns to destination campaign',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'Copies missing custom fields so Excel/custom data stays visible',
+                          style: TextStyle(fontSize: 11, color: textMuted),
+                        ),
+                        onChanged: isSubmitting
+                            ? null
+                            : (v) => setModalState(() => syncColumns = v ?? true),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: reasonCtrl,
+                        enabled: !isSubmitting,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          labelText: 'Reason / Remarks (Audit Trail)',
+                          hintText: 'e.g. Moving project leads out of Default Campaign',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          isDense: true,
+                        ),
+                      ),
+                      if (errorMsg != null) ...[
+                        const SizedBox(height: 10),
+                        Text(errorMsg!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton.icon(
+                  onPressed: isSubmitting || targetCampaignId == null
+                      ? null
+                      : () async {
+                          setModalState(() {
+                            isSubmitting = true;
+                            errorMsg = null;
+                          });
+                          try {
+                            final res = await context.read<CrmRepository>().bulkMoveLeadsToCampaign(
+                                  leadIds: ids,
+                                  targetCampaignId: targetCampaignId!,
+                                  preserveAllocation: preserveAllocation,
+                                  syncColumns: syncColumns,
+                                  reason: reasonCtrl.text.trim(),
+                                );
+                            if (!mounted || !ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            setState(() => _bulkTransferSelectedIds.clear());
+                            context.read<CrmLeadsBloc>().add(const CrmLeadsLoadRequested());
+                            final movedCount = res['movedCount'] ?? ids.length;
+                            final skippedSame = (res['skippedSameCampaign'] as num?)?.toInt() ?? 0;
+                            final targetName = (res['targetCampaign'] is Map)
+                                ? (res['targetCampaign']['name']?.toString() ?? 'selected campaign')
+                                : 'selected campaign';
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    skippedSame > 0
+                                        ? 'Moved $movedCount lead(s) to $targetName ($skippedSame already there)'
+                                        : 'Moved $movedCount lead(s) to $targetName',
+                                  ),
+                                  backgroundColor: const Color(0xFF0D9488),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setModalState(() {
+                              isSubmitting = false;
+                              errorMsg = e.toString();
+                            });
+                          }
+                        },
+                  icon: isSubmitting
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.check_rounded, size: 16),
+                  label: Text(isSubmitting ? 'Moving...' : 'Move ${ids.length} Lead(s)'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF0D9488),
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    reasonCtrl.dispose();
   }
 
   Future<void> _bulkDeleteSelectedLeads(BuildContext context) async {

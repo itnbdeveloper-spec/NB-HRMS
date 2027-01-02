@@ -548,6 +548,41 @@ export const crmController = {
     }
   },
 
+  async bulkMoveLeadsToCampaign(req: Request, res: Response) {
+    try {
+      const authUser = (req as any).user;
+      const ids = Array.isArray(req.body?.leadIds)
+        ? req.body.leadIds
+        : Array.isArray(req.body?.ids)
+          ? req.body.ids
+          : [];
+      const targetCampaignId = String(req.body?.targetCampaignId || '').trim();
+      const preserveAllocation = req.body?.preserveAllocation !== false;
+      const syncColumns = req.body?.syncColumns !== false;
+      const remarks = req.body?.remarks ? String(req.body.remarks).trim() : undefined;
+      const reason = req.body?.reason ? String(req.body.reason).trim() : undefined;
+      const result = await crmService.bulkMoveLeadsToCampaign(
+        {
+          leadIds: ids,
+          targetCampaignId,
+          preserveAllocation,
+          syncColumns,
+          remarks,
+          reason,
+        },
+        {
+          userId: authUser?.id,
+          employeeId: authUser?.employeeId,
+          role: authUser?.roleName || authUser?.role?.name || authUser?.role,
+          name: authUser?.name || authUser?.username,
+        },
+      );
+      res.json(ok(result));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to move leads to campaign'));
+    }
+  },
+
   async revertExcelImportBatch(req: Request, res: Response) {
     try {
       const authUser = (req as any).user;
