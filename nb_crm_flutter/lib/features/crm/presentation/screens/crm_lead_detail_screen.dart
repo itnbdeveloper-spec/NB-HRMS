@@ -9,6 +9,8 @@ import '../../../../core/realtime/app_event_bus.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
+import '../../../auth/domain/permissions.dart';
 
 Color _getStatusColor(CrmStatus status) {
   switch (status) {
@@ -399,7 +401,7 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               ),
             )
-          else
+          else if (Permissions.isAdmin(context.read<AuthBloc>().state.user?.role))
             OutlinedButton.icon(
               onPressed: _handleMoveToBin,
               icon: const Icon(Icons.delete_outline_rounded, size: 15, color: Color(0xFFEF4444)),

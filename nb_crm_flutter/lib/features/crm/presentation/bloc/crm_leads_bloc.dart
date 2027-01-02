@@ -133,6 +133,7 @@ class CrmLeadsLeadStatusUpdated extends CrmLeadsEvent {
     this.assignedToId,
     this.notInterestedReason,
     this.notInterestedRemark,
+    this.prospect,
   });
 
   final String leadId;
@@ -146,6 +147,7 @@ class CrmLeadsLeadStatusUpdated extends CrmLeadsEvent {
   final int? assignedToId;
   final String? notInterestedReason;
   final String? notInterestedRemark;
+  final String? prospect;
 
   @override
   List<Object?> get props => [
@@ -158,6 +160,7 @@ class CrmLeadsLeadStatusUpdated extends CrmLeadsEvent {
         assignedToId,
         notInterestedReason,
         notInterestedRemark,
+        prospect,
       ];
 }
 
@@ -1102,6 +1105,7 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
         assignedToId: event.assignedToId,
         notInterestedReason: event.notInterestedReason,
         notInterestedRemark: event.notInterestedRemark,
+        prospect: event.prospect,
       );
       await _refreshLeadsOnly(emit);
       if (event.scheduledDate != null || event.status == 'FOLLOW_UP') {

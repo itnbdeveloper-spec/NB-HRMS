@@ -49,7 +49,15 @@ export const leaveApplicationService = {
 
     if (lt.code === 'WFH') {
       const isAllowed = await leaveAdminService.isEmployeeWfhAllowed(input.employeeId);
-      if (!isAllowed && !input.isAppliedByAdmin) {
+      let actorIsAdmin = Boolean(input.isAppliedByAdmin);
+      if (!isAllowed && !actorIsAdmin && input.appliedBy) {
+        const actor = await prisma.user.findUnique({
+          where: { id: input.appliedBy },
+          include: { role: true },
+        });
+        actorIsAdmin = leaveAdminService.isLeaveAdminRole(actor?.role?.name);
+      }
+      if (!isAllowed && !actorIsAdmin) {
         throw new Error('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.');
       }
     }
@@ -77,8 +85,9 @@ export const leaveApplicationService = {
       toDate: to,
       isHalfDay: input.isHalfDay ?? false,
       leaveTypeId: input.leaveTypeId,
+      employeeId: input.employeeId,
     });
-    if (totalDays <= 0) throw new Error('No working days in selected date range');
+    if (totalDays <= 0) throw new Error('Selected dates fall on a weekly off or holiday. Pick a working day.');
 
     const year = from.getUTCFullYear();
 
@@ -191,11 +200,9 @@ export const leaveApplicationService = {
       throw new Error('Only pending WFH requests can be edited');
     }
 
-    if (!input.isAppliedByAdmin) {
-      const isAllowed = await leaveAdminService.isEmployeeWfhAllowed(existing.employeeId);
-      if (!isAllowed) {
-        throw new Error('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.');
-      }
+    const isAllowed = await leaveAdminService.isEmployeeWfhAllowed(existing.employeeId);
+    if (!isAllowed && !input.isAppliedByAdmin) {
+      throw new Error('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.');
     }
 
     const from = toUtcDateOnly(input.fromDate);
@@ -212,8 +219,9 @@ export const leaveApplicationService = {
       toDate: to,
       isHalfDay,
       leaveTypeId: existing.leaveTypeId,
+      employeeId: existing.employeeId,
     });
-    if (totalDays <= 0) throw new Error('No working days in selected date range');
+    if (totalDays <= 0) throw new Error('Selected dates fall on a weekly off or holiday. Pick a working day.');
 
     const overlap = await prisma.leaveApplication.findFirst({
       where: {

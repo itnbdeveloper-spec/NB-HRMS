@@ -48,6 +48,7 @@ import {
   isCountryCodeHeader,
   isDummyOrPlaceholderPhone,
   isNriPhone,
+  assertIndianMobileTenDigits,
 } from './phone.util';
 import {
   clearPortalOtp,
@@ -2463,6 +2464,10 @@ export const crmService = {
     const finalRefType = dto.referenceType || custom.referenceType || null;
     const finalRefName = dto.referenceName || custom.referenceName || null;
 
+    assertIndianMobileTenDigits(phone, dto.countryCode || custom.countryCode || custom.isd);
+    custom.originalName = custom.originalName || name;
+    custom.originalPhone = custom.originalPhone || phone;
+
     // Duplicate Lead Prevention for Manual / API Creation with Country Code awareness:
     const norm = normalizePhoneWithCountryCode(phone, dto.countryCode || custom.countryCode || custom.isd);
     if (norm.isStandard && norm.nationalNumber.length >= 7 && !dto.allowDuplicate) {
@@ -4484,8 +4489,9 @@ export const crmService = {
       telecallerId?: number;
       notInterestedReason?: string;
       notInterestedRemark?: string;
+      prospect?: string;
     },
-    userContext?: { userId?: string; employeeId?: number; role?: string },
+    userContext?: { userId?: string; employeeId?: number; role?: string; companyAdminGranted?: boolean },
   ) {
     const existing = await prisma.crmLead.findUnique({
       where: { id: leadId },
@@ -4508,8 +4514,14 @@ export const crmService = {
       throw new Error('This lead is assigned to a sales representative. Telecallers have view-only access.');
     }
 
+    const prospect = this.normalizeProspect(payload.prospect);
+    if (!prospect) {
+      throw new Error('Prospect (Cold / Warm / Hot) is required whenever lead status is updated.');
+    }
+
     const updateData: any = {
       status: status as CrmLeadStatus,
+      prospect,
     };
 
     let nextCustom: Record<string, any> =
@@ -4723,6 +4735,8 @@ export const crmService = {
       console.error('[Visitor Desk] Failed to sync scheduled visit to Expected:', deskErr);
     }
 
+    await this.recordProspectHistory(leadId, prospect, existing.prospect, status, 'STATUS', userContext);
+
     if (existing.scope === 'NB_FINSERVE') {
       const [hydrated] = await hydrateLeadsWithLoanApplications([updatedLead]);
       return hydrated;
@@ -4741,8 +4755,9 @@ export const crmService = {
       channelPartnerName?: string;
       referenceType?: string;
       referenceName?: string;
+      prospect?: string;
     },
-    userContext?: { userId?: string; employeeId?: number; role?: string },
+    userContext?: { userId?: string; employeeId?: number; role?: string; companyAdminGranted?: boolean },
   ) {
     const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
     if (!existing) throw new Error('Lead not found');
@@ -4822,6 +4837,34 @@ export const crmService = {
 
     const rawNameVal = dto.name || (dto.customFields && (dto.customFields['Client_Name'] || dto.customFields['client_name'] || dto.customFields['name'] || dto.customFields['customer_name']));
     const resolvedName = rawNameVal ? String(rawNameVal).trim() : undefined;
+    const identityAdmin = this.isCrmAdminUser(userContext);
+    if (!identityAdmin) {
+      const originalName = String(
+        (existing.customFields as any)?.originalName || existing.name || '',
+      ).trim();
+      const originalPhone = String(
+        (existing.customFields as any)?.originalPhone || existing.phone || '',
+      ).replace(/\D/g, '');
+      if (resolvedName && originalName && resolvedName !== originalName && resolvedName !== String(existing.name || '').trim()) {
+        throw new Error('Main name can be changed by admins only.');
+      }
+      if (resolvedPhone) {
+        const nextPhone = String(resolvedPhone).replace(/\D/g, '');
+        const currentPhone = String(existing.phone || '').replace(/\D/g, '');
+        if (originalPhone && nextPhone && nextPhone !== originalPhone && nextPhone !== currentPhone && !nextPhone.endsWith(originalPhone.slice(-10))) {
+          throw new Error('Main mobile number can be changed by admins only.');
+        }
+        if (currentPhone && nextPhone && nextPhone.slice(-10) !== currentPhone.slice(-10)) {
+          throw new Error('Main mobile number can be changed by admins only.');
+        }
+      }
+    }
+    if (resolvedPhone) {
+      assertIndianMobileTenDigits(
+        resolvedPhone,
+        dto.customFields?.countryCode || dto.customFields?.isd || (existing.customFields as any)?.countryCode,
+      );
+    }
 
     const shouldWriteCustom =
       !!(dto.customFields || (!isStatusValid && dto.status) || resolvedPhone || resolvedName);
@@ -4853,6 +4896,9 @@ export const crmService = {
         ...(resolvedName ? { name: resolvedName } : {}),
         ...(resolvedPhone ? { phone: resolvedPhone } : {}),
         ...(targetStatus ? { status: targetStatus } : {}),
+        ...(this.normalizeProspect((dto as any).prospect)
+          ? { prospect: this.normalizeProspect((dto as any).prospect)! }
+          : {}),
         ...(nextCustomFields ? { customFields: nextCustomFields } : {}),
         ...(safeAssignedToId !== undefined && { assignedToId: safeAssignedToId }),
         ...(safeAssignedToId && !existing.telecallerId
@@ -4884,6 +4930,18 @@ export const crmService = {
         },
       },
     });
+
+    const prospectOnUpdate = this.normalizeProspect((dto as any).prospect);
+    if (prospectOnUpdate) {
+      await this.recordProspectHistory(
+        leadId,
+        prospectOnUpdate,
+        existing.prospect,
+        updated.status,
+        targetStatus && targetStatus !== existing.status ? 'STATUS' : 'UPDATE',
+        userContext,
+      );
+    }
 
     // WhatsApp Automation: Triggers for Lead Updates
     try {
@@ -5315,10 +5373,14 @@ export const crmService = {
 
   async moveToBin(
     leadId: string,
-    userContext?: { userId?: string; employeeId?: number; role?: string },
+    userContext?: { userId?: string; employeeId?: number; role?: string; companyAdminGranted?: boolean },
   ) {
     const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
     if (!existing) throw new Error('Lead not found');
+
+    if (!this.isCrmAdminUser(userContext)) {
+      throw new Error('Only admins can delete leads.');
+    }
 
     const isSuperAdmin = ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(userContext?.role?.toUpperCase() || '');
     const isAssignedSalesRep = userContext?.employeeId != null && userContext?.employeeId === existing.assignedToId;
@@ -6558,6 +6620,14 @@ export const crmService = {
         'Walk IN',
         'Channel Partner',
         'Reference',
+      ]),
+      budget_ranges: JSON.stringify([
+        'Below 50 Lakh',
+        '50 Lakh - 1 Cr',
+        '1 Cr - 2 Cr',
+        '2 Cr - 3 Cr',
+        '3 Cr - 5 Cr',
+        '5 Cr+',
       ]),
       reference_types: JSON.stringify([
         'B2B',
@@ -10713,6 +10783,77 @@ export const crmService = {
       }
     }
     return lead;
+  },
+
+  isCrmAdminUser(userContext?: { role?: string; companyAdminGranted?: boolean }) {
+    if (userContext?.companyAdminGranted === true) return true;
+    const role = String(userContext?.role ?? '').toUpperCase();
+    return (
+      isAdminRole(role) ||
+      isItAdminRole(role) ||
+      ['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'ITADMIN'].includes(role)
+    );
+  },
+
+  normalizeProspect(value: unknown): 'COLD' | 'WARM' | 'HOT' | null {
+    const raw = String(value ?? '').trim().toUpperCase();
+    if (raw === 'COLD' || raw === 'WARM' || raw === 'HOT') return raw;
+    return null;
+  },
+
+  async recordProspectHistory(
+    leadId: string,
+    prospect: string,
+    previousProspect: string | null | undefined,
+    leadStatus: string | null | undefined,
+    source: string,
+    userContext?: { userId?: string; employeeId?: number; role?: string },
+  ) {
+    let changedByName: string | null = userContext?.role || null;
+    if (userContext?.userId) {
+      const user = await prisma.user.findUnique({
+        where: { id: userContext.userId },
+        include: { employee: { include: { generalInfo: true } } },
+      });
+      changedByName = user?.employee?.generalInfo?.fullName || user?.username || changedByName;
+    }
+    await prisma.crmLeadProspectHistory.create({
+      data: {
+        leadId,
+        prospect,
+        previousProspect: previousProspect || null,
+        leadStatus: leadStatus || null,
+        source,
+        changedById: userContext?.userId || null,
+        changedByName,
+      },
+    });
+  },
+
+  async updateLeadProspect(
+    leadId: string,
+    prospectRaw: unknown,
+    userContext?: { userId?: string; employeeId?: number; role?: string },
+    source = 'CALL',
+  ) {
+    const prospect = this.normalizeProspect(prospectRaw);
+    if (!prospect) throw new Error('Prospect must be Cold, Warm, or Hot.');
+    const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
+    if (!existing) throw new Error('Lead not found');
+    const updated = await prisma.crmLead.update({
+      where: { id: leadId },
+      data: { prospect },
+    });
+    await this.recordProspectHistory(leadId, prospect, existing.prospect, existing.status, source, userContext);
+    return updated;
+  },
+
+  async getLeadProspectHistory(leadId: string) {
+    return prisma.crmLeadProspectHistory.findMany({
+      where: { leadId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
   },
 };
 

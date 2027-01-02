@@ -9,6 +9,8 @@ import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
 import '../bloc/crm_bin_bloc.dart';
 import '../widgets/crm_scope_selector.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
+import '../../../auth/domain/permissions.dart';
 
 class CrmBinScreen extends StatelessWidget {
   const CrmBinScreen({super.key});
@@ -219,18 +221,20 @@ class _CrmBinViewState extends State<_CrmBinView>
                             foregroundColor: Colors.white,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        ElevatedButton.icon(
-                          onPressed: state.isActing
-                              ? null
-                              : () => _confirmPermanentDelete(_selectedIds.toList()),
-                          icon: const Icon(Icons.delete_forever_rounded, size: 16),
-                          label: Text('Delete ${_selectedIds.length}'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFDC2626),
-                            foregroundColor: Colors.white,
+                        if (Permissions.isAdmin(context.read<AuthBloc>().state.user?.role)) ...[
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            onPressed: state.isActing
+                                ? null
+                                : () => _confirmPermanentDelete(_selectedIds.toList()),
+                            icon: const Icon(Icons.delete_forever_rounded, size: 16),
+                            label: Text('Delete ${_selectedIds.length}'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFDC2626),
+                              foregroundColor: Colors.white,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -433,21 +437,22 @@ class _CrmBinViewState extends State<_CrmBinView>
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                 ),
                               ),
-                              OutlinedButton.icon(
-                                onPressed: state.isActing
-                                    ? null
-                                    : () => _confirmPermanentDelete([lead.id]),
-                                icon: const Icon(Icons.delete_forever_rounded, size: 16, color: Color(0xFFDC2626)),
-                                label: const Text(
-                                  'Delete',
-                                  style: TextStyle(fontSize: 12, color: Color(0xFFDC2626)),
+                              if (Permissions.isAdmin(context.read<AuthBloc>().state.user?.role))
+                                OutlinedButton.icon(
+                                  onPressed: state.isActing
+                                      ? null
+                                      : () => _confirmPermanentDelete([lead.id]),
+                                  icon: const Icon(Icons.delete_forever_rounded, size: 16, color: Color(0xFFDC2626)),
+                                  label: const Text(
+                                    'Delete',
+                                    style: TextStyle(fontSize: 12, color: Color(0xFFDC2626)),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(color: Color(0xFFDC2626)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
                                 ),
-                                style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Color(0xFFDC2626)),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                ),
-                              ),
                             ],
                           );
 

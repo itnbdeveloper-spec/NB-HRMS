@@ -172,6 +172,29 @@ abstract final class AppTheme {
         space: 1,
         thickness: 1,
       ),
+      scrollbarTheme: ScrollbarThemeData(
+        thumbVisibility: WidgetStateProperty.all(true),
+        trackVisibility: WidgetStateProperty.all(true),
+        thickness: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.dragged)) {
+            return 12;
+          }
+          return 8;
+        }),
+        radius: const Radius.circular(8),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.dragged)) {
+            return isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
+          }
+          return isDark ? const Color(0x99CBD5E1) : const Color(0x99334155);
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.dragged)) {
+            return isDark ? const Color(0x33FFFFFF) : const Color(0x33334155);
+          }
+          return isDark ? const Color(0x14FFFFFF) : const Color(0x14334155);
+        }),
+      ),
       tabBarTheme: TabBarThemeData(
         labelColor: colorScheme.primary,
         unselectedLabelColor: secondaryTextColor,

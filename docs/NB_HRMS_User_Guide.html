@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>NB HRMS User Guide</title>
+  <style>
+    @page { size: A4; margin: 15mm 13mm 16mm 13mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", Calibri, Arial, sans-serif;
+      color: #1e293b;
+      font-size: 10.5pt;
+      line-height: 1.42;
+      margin: 0;
+    }
+    h1 { font-size: 26pt; margin: 0 0 8px; color: #1a1816; }
+    h2 {
+      font-size: 15.5pt;
+      color: #1a1816;
+      border-bottom: 2px solid #c5a059;
+      padding-bottom: 3px;
+      margin: 24px 0 8px;
+      page-break-after: avoid;
+    }
+    h3 { font-size: 12.5pt; color: #334155; margin: 16px 0 5px; page-break-after: avoid; }
+    h4 { font-size: 11pt; color: #475569; margin: 11px 0 4px; page-break-after: avoid; }
+    p { margin: 0 0 7px; }
+    ul, ol { margin: 3px 0 9px 18px; padding: 0; }
+    li { margin: 1px 0; }
+    table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 9.4pt; }
+    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; vertical-align: top; text-align: left; }
+    th { background: #f8fafc; }
+    .cover { min-height: 240mm; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
+    .kicker { letter-spacing: 0.12em; text-transform: uppercase; color: #c5a059; font-weight: 700; font-size: 10pt; }
+    .muted { color: #64748b; }
+    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #c5a059; padding: 7px 11px; margin: 7px 0 11px; }
+    .toc a { color: #1e293b; text-decoration: none; }
+    .small { font-size: 9pt; color: #475569; }
+    code { font-family: Consolas, monospace; font-size: 9pt; }
+    .meta { font-size: 9.5pt; color: #475569; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="kicker">NB Since 1946 · Human Resource Management</div>
+  <h1>NB HRMS<br>Detailed User Guide</h1>
+  <p class="muted">What every HRMS tab does, and how to complete the work on that screen.</p>
+  <p>Audience: employees, reporting managers, HR, and company administrators.<br>
+  Client: NB app on web, Android, iOS, and desktop.<br>
+  Scope: every tab in the HRMS sidebar, plus the related screens those tabs open.</p>
+  <p class="small">Document date: 1 January 2027. Button, tab, and field names in this guide match the current application screens. If a tab is missing from your sidebar, your role or company license does not include that module.</p>
+</section>
+
+<h2>Contents</h2>
+<ol class="toc">
+  <li>How to use this guide</li>
+  <li>Sign-in, first login, and access rules</li>
+  <li>HRMS sidebar and who sees each tab</li>
+  <li>Dashboard</li>
+  <li>Home and Software Tour</li>
+  <li>Profile, Edit Profile, salary, and letters</li>
+  <li>Leave and WFH</li>
+  <li>Attendance</li>
+  <li>Reimbursements</li>
+  <li>Recruitment</li>
+  <li>Repository</li>
+  <li>Payroll and salary administration</li>
+  <li>Visitor Desk</li>
+  <li>Business Diary</li>
+  <li>Workforce</li>
+  <li>Users</li>
+  <li>Roles and permissions</li>
+  <li>Configurations</li>
+  <li>Storage, Audit, and Admin login logs</li>
+  <li>Profile Approvals</li>
+  <li>Live Tracking, Trips, and Tracking Hub</li>
+  <li>Attendance Report</li>
+  <li>NB Earth and Earth Dashboard</li>
+  <li>Notifications, Employee tree, Tasks, Support, Chat, Meet</li>
+  <li>How to create every HRMS record</li>
+  <li>Common how-to recipes</li>
+  <li>Screen index</li>
+</ol>
+
+<h2>1. How to use this guide</h2>
+<p>After sign-in, switch to the <strong>HRMS</strong> suite if you also have ERP or CRM. The left sidebar lists only the tabs your permission matrix allows. On a phone, the same list opens from the drawer. On desktop, the sidebar appears at about 720 pixels and wider.</p>
+<div class="box">
+  Use <strong>Search pages</strong> in the sidebar, or Home search <strong>Search modules, tools, and actions...</strong>, to jump to a module. Salary slips and letters for employees are not sidebar tabs; they live on <strong>Profile</strong>.
+</div>
+<p>Each section answers two questions: what the tab is for, and the steps to do the work. Screens that staff do not usually see are marked as HR / admin work.</p>
+<p>To create a new employee, salary structure, login, role, leave type, holiday, zone, building, or any other HRMS record, use section 25. That chapter lists every create action with the exact button names and required fields.</p>
+
+<h2>2. Sign-in, first login, and access rules</h2>
+<h3>2.1 Sign in</h3>
+<p class="meta">Page: login. Helper text: Welcome back! Location is MANDATORY — GPS must be on to sign in.</p>
+<ol>
+  <li>Enter <strong>Employee Code / Username</strong> and <strong>Password</strong>.</li>
+  <li>Optionally tick <strong>Remember me</strong>. After a successful later login, the app can reuse those credentials for silent re-auth.</li>
+  <li>Tap <strong>Continue</strong>. The app checks location before it continues.</li>
+</ol>
+<ul>
+  <li>Empty identifier: Employee ID or username is required.</li>
+  <li>Empty password: Password is required.</li>
+  <li>Location failure: dialog <strong>Location is MANDATORY</strong> with <strong>Open Settings</strong> and <strong>OK</strong>.</li>
+  <li>If GPS cannot be verified: <strong>Location Error</strong> / Unable to verify location. Please check your GPS/browser settings and try again.</li>
+  <li>Footer: Access is private and audited. Links: Privacy Policy, Terms of Service, Contact Us.</li>
+</ul>
+
+<h3>2.2 Forgot password</h3>
+<ol>
+  <li>Tap <strong>Forgot password?</strong></li>
+  <li>Enter Employee ID / Username / Email → <strong>Send OTP</strong>.</li>
+  <li>Enter the OTP → <strong>Verify OTP</strong>. Use <strong>Resend OTP</strong> when the timer allows.</li>
+  <li>Enter <strong>New password</strong> and <strong>Confirm new password</strong> → <strong>Reset password</strong>.</li>
+  <li>Success: Password reset successful. Please log in with your new password. Then tap <strong>Back to login</strong>.</li>
+</ol>
+<p>Password policy: at least 6 characters, with 1 uppercase letter, 1 lowercase letter, and a number. If the passwords differ: Passwords do not match. If the reset expires: Reset session expired. Start again.</p>
+
+<h3>2.3 First-login sequence</h3>
+<ol>
+  <li>If this is the first login, the app forces <strong>Set new password</strong>. Enter Current password, New password, and Confirm new password → <strong>Set password</strong>. The new password must differ from the current one. After save you are signed out and must sign in again. Copy: Replace the temporary password before you continue. You will sign in again afterward.</li>
+  <li>If personal or official email is unverified, complete <strong>Email verification</strong>. Verify each email with the 6-digit code. Personal and official emails must be different. You can change an address, then verify the new one. You have 3 attempts per code. Wait 2 minutes before requesting a new one. If no emails exist: No emails found on your profile. Contact HR.</li>
+  <li>If no emergency contact exists, Home shows <strong>Emergency contact required</strong>: Add at least one family contact and mark them as an emergency contact before using the app. Tap <strong>Add emergency contact</strong>. On Edit Profile the same gate says <strong>Go to Family</strong>.</li>
+  <li>Location must stay allowed. Native copy: LOCATION IS MANDATORY. Turn on GPS, allow location All the time, and disable battery optimization. Web copy: Allow location in your browser. Without it you cannot use this website.</li>
+  <li>On the native app, first-time users complete <strong>Background Tracking Setup</strong>: 1. Disable Battery Optimization → Grant; 2. Allow Background Autostart → Settings; then <strong>I Have Completed Setup</strong>. Xiaomi/Redmi/Poco/Oppo/Realme/Vivo/OnePlus/Samsung devices show an autostart warning.</li>
+  <li>You land on Dashboard, Leave, Profile, or Home depending on role (see 2.4).</li>
+</ol>
+
+<h3>2.4 Who lands where after login</h3>
+<ol>
+  <li>Users who can open the admin portal land on <strong>Dashboard</strong>.</li>
+  <li>Users who can approve leave, and cannot open the admin portal, land on <strong>Leave</strong>.</li>
+  <li>Users who can view only their own workforce record land on <strong>Profile</strong>.</li>
+  <li>HOD, HOI, REGISTRAR, VC, HR, and HR_MANAGER land on <strong>Leave</strong> if they did not match an earlier rule.</li>
+  <li>Everyone else lands on <strong>Home</strong>.</li>
+</ol>
+<p>HOI is a role, not a sidebar tab. HOI can save privileged profile edits. Superadmin uses the SaaS platform console (Platform Overview, Client Companies, Company Admins, Module Licensing, Engine Diagnostics), which is outside this HRMS company sidebar.</p>
+
+<h3>2.5 Sign out, theme, and exit</h3>
+<ul>
+  <li><strong>Sign out</strong> is blocked while you are on a trip: You can't sign out while you are on a trip. Finish the trip first.</li>
+  <li>Switch <strong>Light Mode</strong> / <strong>Dark Mode</strong>.</li>
+  <li>On desktop, <strong>Exit app?</strong> asks Do you want to exit?</li>
+</ul>
+
+<h2>3. HRMS sidebar and who sees each tab</h2>
+<table>
+  <thead><tr><th>Section</th><th>Tab</th><th>Who sees it</th></tr></thead>
+  <tbody>
+    <tr><td>Main</td><td>Dashboard</td><td>Users who can open the admin portal</td></tr>
+    <tr><td>Earth</td><td>NB Earth, Earth Dashboard</td><td>Google Earth read permission</td></tr>
+    <tr><td>Main</td><td>Home</td><td>All HRMS users</td></tr>
+    <tr><td>Main</td><td>Software Tour</td><td>Desktop browser only</td></tr>
+    <tr><td>Main</td><td>Profile</td><td>Users who can open profile</td></tr>
+    <tr><td>HR</td><td>Leave</td><td>Leave read, write, approve, or leave admin</td></tr>
+    <tr><td>HR</td><td>Attendance</td><td>Attendance read or attendance admin</td></tr>
+    <tr><td>HR</td><td>Reimbursements</td><td>Reimbursements read</td></tr>
+    <tr><td>HR</td><td>Recruitment</td><td>Recruitment read</td></tr>
+    <tr><td>HR</td><td>Repository</td><td>Repository read</td></tr>
+    <tr><td>HR</td><td>Payroll</td><td>Payroll read</td></tr>
+    <tr><td>Front Desk</td><td>Visitor Desk</td><td>Visitor desk read</td></tr>
+    <tr><td>Front Desk</td><td>Business Diary</td><td>Any signed-in HRMS user; rows are scoped</td></tr>
+    <tr><td>Organisation</td><td>Workforce</td><td>Admin, or institute / organization workforce scope</td></tr>
+    <tr><td>Organisation</td><td>Users</td><td>User management read</td></tr>
+    <tr><td>Organisation</td><td>Roles</td><td>Role management read</td></tr>
+    <tr><td>Organisation</td><td>Configurations</td><td>User management read or field management read</td></tr>
+    <tr><td>Organisation</td><td>Storage</td><td>Admin, or storage read</td></tr>
+    <tr><td>Organisation</td><td>Audit</td><td>Admin portal or audit read</td></tr>
+    <tr><td>Organisation</td><td>Admin login logs</td><td>Admin, IT Admin, or admin portal</td></tr>
+    <tr><td>Organisation</td><td>Profile Approvals</td><td>Admin / HR roles</td></tr>
+    <tr><td>Tracking</td><td>Live Tracking, Trips, Tracking Hub</td><td>Field-tracking roles or tracking read</td></tr>
+    <tr><td>Reports</td><td>Attendance Report</td><td>Attendance-report permission</td></tr>
+    <tr><td>Collaboration</td><td>Notifications</td><td>Signed-in users</td></tr>
+    <tr><td>Collaboration</td><td>Employee tree</td><td>Org-tree read</td></tr>
+    <tr><td>Collaboration</td><td>Tasks, Support, Chat, Meet</td><td>Matching module read permission</td></tr>
+  </tbody>
+</table>
+<p>Staff typically do not see Workforce, Users, Roles, Configurations, Storage, Audit, Admin login logs, Profile Approvals, tracking, Attendance Report, Payroll, leave settings, or reimbursement type admin unless extra permissions apply.</p>
+
+<h2>4. Dashboard</h2>
+<p class="meta">Nav: Dashboard. Title: Admin Dashboard. If denied: Access Denied.</p>
+<p><strong>What it does:</strong> HR KPI overview, charts, and recent joiners. This is the command centre for managers. Use it to see what needs attention, then open the real module.</p>
+<h4>How to use it</h4>
+<ol>
+  <li>Open <strong>Dashboard</strong> from the sidebar or the Home card.</li>
+  <li>Tap <strong>Refresh</strong> to reload live counts.</li>
+  <li>Read KPIs: Total Employees, Active Staff, Departments, Pending Tasks.</li>
+  <li>Review charts: Department Allocation, Workforce Growth Trend, Category Split.</li>
+  <li>Tap <strong>Total Employees</strong> to open Workforce. Tap <strong>Pending Tasks</strong> to open Profile Approvals.</li>
+  <li>From <strong>Recent Joiners</strong>, tap a person to open the Employee HR File, or tap <strong>View Directory</strong>.</li>
+</ol>
+<p>Empty: No employees registered yet. Error: Failed to load dashboard data.</p>
+
+<h2>5. Home and Software Tour</h2>
+<h3>5.1 Home</h3>
+<p class="meta">Nav: Home. Who: every authenticated HRMS user.</p>
+<p><strong>What it does:</strong> daily launchpad — greeting, punch, search, module cards, and birthdays.</p>
+<p>Greeting is <strong>Welcome back</strong>, or <strong>Happy Birthday</strong> (optional · Turning N). A birthday overlay may show once per day.</p>
+<h4>How to punch from Home</h4>
+<ol>
+  <li>Today’s punches show Punch in and Punch out.</li>
+  <li>Tap <strong>Punch in now</strong>. This opens Attendance with the punch action.</li>
+  <li>After punch-in, wait at least 20 minutes. The button shows <strong>Punch out now</strong> or <strong>Punch out in Xm</strong> / <strong>Punch out in Ns</strong>.</li>
+  <li>Tap <strong>Punch out now</strong> when it is enabled.</li>
+  <li>After punch-out the card shows <strong>Shift Completed</strong>. Home refreshes punch times every 30 seconds.</li>
+</ol>
+<p>If you try too early: Please wait N minute(s) before punching out (minimum 20 minutes gap required after punch-in).</p>
+<p>Search: Search modules, tools, and actions... Empty: No features match "..." / Check the spelling or try a different term.</p>
+<p><strong>UPCOMING BIRTHDAYS</strong> lists the next 45 days. Empty: No upcoming birthdays in the next 45 days. Labels: Today / Tomorrow / In N days.</p>
+<p>My Space cards appear only when permitted (Profile is always listed): Org Chart, Tasks, Support, Chat, Meet, Leave, Attendance, Profile, Reimbursements, Recruitment, Repository, Payroll. Admins also see Admin Dashboard, Workforce, Profile Approvals, Users, Roles, Configurations, Storage, Audit, and Admin login logs.</p>
+
+<h3>5.2 Software Tour</h3>
+<p class="meta">Nav: Software Tour. Heading: SOFTWARE TOUR. Desktop only.</p>
+<p>The tour walks every screen your role can open. Use <strong>Whole Software Tour</strong> for a full walkthrough. Use Next, Skip, Replay voice, or Close. Progress is saved on this device. Mobile users are asked to open a desktop browser.</p>
+
+<h2>6. Profile, Edit Profile, salary, and letters</h2>
+<h3>6.1 Employee Profile</h3>
+<p class="meta">Nav: Profile. Title: Employee Profile. Edit: Edit Profile, when you can write any profile tab.</p>
+<p>Tabs (permission-gated): General, Personal, Address, Other, Family, Academic, Experience, Documents, Bank, Salary, Attendance. Empty: No profile tabs are enabled for your role. An admin account without an employee record shows Administrator Profile.</p>
+<ul>
+  <li><strong>General:</strong> Identity &amp; Media (Abbreviation, Profile Photo, Digital Signature); Contact &amp; Access (Personal Email (Gmail), Official Email with Verified / Unverified, Position (Permissions)); Employment Details (Full Name, Employee Code, Punch ID (biometric), Weekly Holidays, Organization, Institute, Department, Functional Dept, Designation, Employee Category, Appointment Type, Shift); Timeline &amp; Reporting (Joining Date, Original Joining Date, Increment Month, 1st / 2nd / 3rd Reporting). Optional institute transfer and designation history.</li>
+  <li><strong>Personal:</strong> Date of Birth, Birth Place, Home Town, Gender, Marital Status, Nationality, Mother Tongue, Blood Group, Cast Category, Sub Caste, Nominee Name, Nominee Relation, Aadhaar Number, PAN Number, Passport No, Passport Issue Place, Passport Issue Date, Passport Expiry Date. Uploaded Documents: Aadhaar Card, PAN Card, Passport Document, Other Document.</li>
+  <li><strong>Address:</strong> Local Address and Permanent Address with Flat / Block No, Building / Society, Area / Street, City, State, Pincode, Country, Phone, Mobile. Empty: Not filled.</li>
+  <li><strong>Other:</strong> Skill Set, Hobbies, Strength, Weakness, Is Physically Handicapped, Handicap Details, Height (ft), Weight (kg).</li>
+  <li><strong>Family:</strong> Name, Relationship, DOB, Mobile No, Email, City, Is Nominee, Emergency Contact.</li>
+  <li><strong>Academic:</strong> Degree / Type, Medium, Board / University, Institute / College, Passing Year, Percentage, Grade, Specialization; Degree / Certificate and SEM 1–SEM 8 Marksheet. Status VERIFIED or PENDING.</li>
+  <li><strong>Experience:</strong> work history. Edit on the edit screen.</li>
+  <li><strong>Documents:</strong> identity, KYC, academic, bank files, and Letters.</li>
+  <li><strong>Bank:</strong> Bank Name, Account Number, Branch Code, IFSC Code; Cancelled Cheque; Passbook. Empty: Not uploaded.</li>
+  <li><strong>Salary</strong> and <strong>Attendance:</strong> see 6.4 and section 8.</li>
+</ul>
+
+<h3>6.2 How an employee updates their profile</h3>
+<ol>
+  <li>Open Profile → <strong>Edit Profile</strong>.</li>
+  <li>General is locked for employees: General tab is view-only for employees. Only Admin/HR can edit employment, emails, institute, and position. You can still upload your photo and signature below.</li>
+  <li>On Personal, Address, Other, or Bank, later edits go to Admin/HR: Submit Personal Change Request, Save / Submit Address, Submit Other Info for Approval, Submit Bank Info for Approval. Success: submitted for Admin/HR approval. Changes apply only after approval.</li>
+  <li>Replacing documents after first fill needs Admin/HR approval. Upload, then submit the change request.</li>
+  <li>On Family, tap <strong>+</strong>. Turn on Emergency contact / Use this person if we need to reach someone.</li>
+  <li>On Academic, tap <strong>+</strong>. Levels include SSC, HSC_DIPLOMA, UG, PG, PHD, OTHER. Mediums include ENGLISH, GUJARATI, HINDI, MARATHI, OTHER. Upload certificate and marksheets. Marksheet Upload is required on the academic form.</li>
+  <li>On Experience, tap <strong>Add experience</strong>. Fields include Type, Designation *, Organization *, Last salary, Job description, Experience Letter. Delete asks Delete experience?</li>
+</ol>
+<p>HR reviews these requests under Profile Approvals. This is separate from leave approvals.</p>
+
+<h3>6.3 How HR or Admin edits another employee</h3>
+<ol>
+  <li>Open Workforce → the employee → <strong>Edit Profile (Admin)</strong>.</li>
+  <li>Privileged roles (Admin, Superadmin, System Administrator, IT Admin, HR, HR Manager, HOI, Registrar, VC) can save directly: Save General Details, Save Personal Info Direct, Save Address Direct, Save Traits &amp; Other Info, Save Bank Info.</li>
+  <li>General fields include Full Name *, Abbreviation, Punch ID (biometric Empcode), Personal Email (Gmail), Official Email, Department *, Functional Department, Employee Category, Appointment Type, Shift.</li>
+  <li>Reporting-manager note: Reporting managers can be regular employees or position accounts. Leave approvals are routed to the selected user account.</li>
+</ol>
+
+<h3>6.4 Salary and payslip on Profile</h3>
+<p>Employees have no salary sidebar item. Open <strong>Profile → Salary</strong>.</p>
+<ul>
+  <li>Salary Structure card: Pay Commission, Designation; Gross Pay, Total Deductions, Net Pay; or Basic Salary / Gross Salary.</li>
+  <li>Warnings: Salary structure not configured for this designation yet. / Pay commission not assigned.</li>
+  <li>Monthly summary: year/month picker; Present, Present (salary), Payable days, Working hours, Late, Half day, Leave, Holiday, Absent; Leave details; Gross pay, Deductions, Net pay.</li>
+  <li>Employees can View salary slip / Download salary slip only after HR marks the month paid. Until then: No paid salary slip for this month yet. / Salary slip will be available after HR confirms this month as paid.</li>
+  <li>History: Paid salary slips. Empty: Paid slips will appear here after HR confirms salary for the month.</li>
+</ul>
+<p>The slip shows Employee, Employee ID, Designation, Department, Earnings, Deductions, Gross Pay, Total Deductions, Net Pay. Admins with salary write also see Calculate salary and Save (Unpaid) on this tab.</p>
+
+<h3>6.5 Letters on Profile</h3>
+<p>Open <strong>Profile → Documents → Letters</strong>. Employees see only final letters and can Download PDF. HR/Admin can New letter, keep drafts labeled (DRAFT — admin only), Edit &amp; Generate, Generate Final, and Delete. Employees only see letters after you click Generate Final.</p>
+
+<h3>6.6 Profile Attendance tab</h3>
+<p>Shows the punch window, monthly stats, and optional Manage leave / Hide leave. Employees view. HR can edit punch timings (see 8.6).</p>
+
+<h2>7. Leave and WFH</h2>
+<h3>7.1 Leave Management</h3>
+<p class="meta">Nav: Leave. Title: Leave Management.</p>
+<p><strong>What it does:</strong> year balances, apply, history, WFH, and (for approvers/admins) the leave workspace.</p>
+<ol>
+  <li>Open Leave. Set <strong>Year Filter</strong> (current year ±2).</li>
+  <li>Read <strong>Leave Balances Overview</strong>. Zero shows 0 Days. Types employees cannot apply show (Admin).</li>
+  <li>Review <strong>Recent Applications</strong> (up to 5). Empty: No recent applications.</li>
+  <li>Tap <strong>Apply Leave</strong> or <strong>History</strong>.</li>
+</ol>
+<p>Empty balances: No leave balances for $year.</p>
+
+<h3>7.2 How an employee applies for leave</h3>
+<ol>
+  <li>Tap <strong>Apply Leave</strong>.</li>
+  <li>Select Leave type * (only types marked employee can apply and active). Empty: No leave types available.</li>
+  <li>Select From date * and To date *.</li>
+  <li>If the type allows, tick Half day and choose Session *: Morning or Afternoon.</li>
+  <li>Enter Reason * (at least 5 characters).</li>
+  <li>Upload Supporting document if required (PDF or image). Use Upload / Replace / Remove.</li>
+  <li>Tap <strong>Submit application</strong>. Success: Leave application submitted.</li>
+</ol>
+<p>Validations: Please complete all required fields. To date must be on or after from date. Select half-day session. Supporting document is required for this leave type. Employee profile not linked to this account.</p>
+
+<h3>7.3 Leave History</h3>
+<p>Filters: All Statuses, Pending, Approved, Rejected, Cancelled; All Years. Empty: No leave applications found. Cards show days, application number, status, and approval steps.</p>
+<p>Pending items: Edit WFH (for WFH), or Cancel Request → Cancel Application? / Are you sure you want to cancel application {applicationNo}?</p>
+
+<h3>7.4 How an employee applies for WFH</h3>
+<p>The Work From Home (WFH) card appears only if you are eligible or you are an admin. Badge: Eligible for WFH or Admin / WFH Enabled. Copy: Submit your work from home requests with full 3-tier approval. Once approved, dates automatically display in your attendance calendar.</p>
+<ol>
+  <li>Tap <strong>Apply for WFH</strong>.</li>
+  <li>Choose Day Type *: Full Day (1.0) or Half Day (0.5). If half day, choose Half Day Session *: Morning Session or Afternoon Session.</li>
+  <li>Enter Date *, or From Date * and the end date, and Remarks for WFH *.</li>
+  <li>Tap <strong>Submit WFH Request</strong>. When editing, the button is Save Changes.</li>
+  <li>Success: WFH request submitted successfully. Awaiting HR approval. HR must approve before the dates are calculated into attendance.</li>
+  <li>Open <strong>My WFH Requests</strong> or My Requests (N Pending) to review a request.</li>
+</ol>
+
+<h3>7.5 How an approver handles leave and WFH</h3>
+<ol>
+  <li>From Leave, open <strong>Leave Workspace → Leave Approvals</strong>. Title: Approvals Queue.</li>
+  <li>Use tabs Leave Requests and Work From Home.</li>
+  <li>Tap Approve or Reject and enter remarks if asked.</li>
+  <li>Tap History to open Approval History. Filter by status and by All Categories, Leaves Only, or Work From Home (WFH).</li>
+</ol>
+<p>There is also a Pending Leave Queue for pending applications. Empty: No pending applications.</p>
+
+<h3>7.6 How HR administers leave</h3>
+<p class="meta">Leave Admin. Header actions: Approvals, Settings, Holidays, Apply on behalf.</p>
+<ol>
+  <li>Search by name, code, application number, or ID. Filter Status and Year. Pending rows: Review in Approvals.</li>
+  <li>Tap <strong>Apply on behalf</strong>. Enter Employee ID *, Leave type *, From *, To *, Half day, Session *, Reason * (min 5 characters), and a supporting document if the type requires it. Tap <strong>Apply Leave</strong>.</li>
+</ol>
+<h4>Leave Settings</h4>
+<ol>
+  <li>Open Settings. Tap <strong>Add leave type</strong>.</li>
+  <li>Fill Code *, Leave Type Name *, Days per Year (blank = unlimited), Carry Forward, Requires Document, Employee Can Apply (Yes — self-service / No — admin only), Allow half day, Cut salary for this leave, Active. Status chip ACTIVE / INACTIVE. Delete asks Delete leave type?</li>
+  <li>Configure Work From Home (WFH) Permissions, WFH Access &amp; Parallel Approvers, Configure Access, and Parallel Approvers.</li>
+  <li>Set system tiles and tap Save on each: Absence window (hours); Approver fallback window (hours); 1st / 2nd / 3rd reporting window (hours); On approver timeout: Escalate (auto-approve step) or Reject application; Year-end processing date; New-year credit date; Mid-year credit date; Auto-apply LWP after absence (Enabled / Disabled).</li>
+  <li>Tap <strong>Run year-end</strong>. Confirm Process carry-forward for year {year}?</li>
+</ol>
+<h4>Public Holidays</h4>
+<ol>
+  <li>Open Holidays. Pick the Year.</li>
+  <li>Tap <strong>Add holiday</strong>. Enter Name, pick the date, and optionally mark Optional holiday. Optional rows show chip OPTIONAL.</li>
+  <li>Delete asks Delete holiday?</li>
+</ol>
+
+<h2>8. Attendance</h2>
+<h3>8.1 Employee Attendance</h3>
+<p class="meta">Nav: Attendance. Punch FAB appears only if the device or browser is allowed to punch.</p>
+<h4>How an employee punches</h4>
+<ol>
+  <li>If not registered, complete Fingerprint/Face ID Setup Required (native) or Safari Setup Required (web). Tap Set Fingerprint/Face ID Now or Register Safari. Native copy: To mark your attendance using the mobile app, you must first register your fingerprint or Face ID. Web copy: Register Safari once on this iPhone/iPad to enable geofenced punch in/out from the browser. Other browsers are blocked.</li>
+  <li>If registered on another device: Biometric Verification Mismatch. Punch in from your registered device.</li>
+  <li>Pick the month with the arrows. Select a day. Day Detail · YYYY-MM-DD.</li>
+  <li>Tap FAB Punch In/Out (web: Punch (iOS Safari)). Past or future days: Today only.</li>
+  <li>The first punch of the day is in. The second is out after Confirm Punch Out / Are you sure you want to punch out for the day? / Cancel / Punch Out.</li>
+  <li>If WFH-eligible, day detail may offer Mark WFH.</li>
+</ol>
+<div class="box">
+  Punch rules: today only (IST); maximum 2 punches per day (1 In, 1 Out); wait 20 minutes between punches; 30-second client cooldown; registered device; GPS and attendance zone required. Success: Location verified — inside attendance zone. Other browsers: Web attendance is disabled on this browser. Use the mobile app, or Safari on an iPhone/iPad only. After two punches the API may ask for a reason (Reason Required).
+</div>
+<p>Day detail chips: WFH, Holiday, Leave, Absent. Times FIRST IN / LAST OUT (IST). LATE if late. Tags: LATE IN or ON TIME; HALF DAY or FULL DAY; OUT PUNCH COMPLIANT or MISSING OUT PUNCH. Empty: No attendance logs recorded for this day. Punch location can open a map.</p>
+<p>Android home-screen widget: Checking session… → biometric/PIN → GPS → zone → punch. If not signed in: Sign In Required.</p>
+
+<h3>8.2 Attendance Workspace</h3>
+<p>Admins with attendance admin rights see Attendance Workspace tiles: Manage Attendance (Policy, manual punches &amp; all employees); Attendance Report; Device Attendance (Raw biometric data &amp; sync into calendar); Manage Geofenced Zones (Set attendance areas on the map).</p>
+
+<h3>8.3 Manage Attendance</h3>
+<ol>
+  <li>Pick a date to see all employees and their punch logs.</li>
+  <li>Set Punch timing policy: Default Punch In, In Buffer (mins), Default Punch Out, Out Buffer (mins), Buffer days / month → Save Policy. Late = punch-in after Punch In + buffer. Buffer grace lasts only N days per month; after that, or outside the buffer, the day is half day with salary cut.</li>
+  <li>Add or edit Half-day windows. If check-in and check-out fall entirely inside a window, that day is half day.</li>
+  <li>Override one date: Policy for {date} → Save Day Policy. Clear returns to global policy.</li>
+  <li>Per employee: Add Punch In / Add Punch Out / Edit Punch In / Edit Punch Out. Add punch fields: Date *, Time (HH:MM) *, Punch In / Punch Out, Terminal / Device ID, Reason / Admin Note (Optional).</li>
+  <li>Reset all fingerprints? clears Fingerprint / Face ID / Safari registration for every employee. Confirm with Reset all.</li>
+</ol>
+<p>Employee Attendance detail also offers Add punch, Add punch for this day, Delete Punch, Download PDF Report, and Download Excel (.xlsx).</p>
+
+<h3>8.4 Device Attendance</h3>
+<ul>
+  <li>Raw machine data: enter Card / Punch ID and From / To, then load machine punches.</li>
+  <li>Integrate: Incremental sync → Sync now. Backfill range → From / To, optional Punch ID (blank = all mapped cards) → Backfill into attendance. Open Manage Attendance from this tab.</li>
+</ul>
+
+<h3>8.5 Geofenced Zones</h3>
+<ol>
+  <li>Open Manage Geofenced Zones. Tap Add Allowed Zone.</li>
+  <li>Enter Location Name, Latitude, Longitude, Radius (in km), and Unique Location. Use Google Maps for coordinates. An empty name is rejected.</li>
+  <li>Toggle Show archived / Hide archived.</li>
+  <li>If visitor desks are linked, delete asks Delete geofence — confirmation 1 of 3, then the remaining confirmations, then Delete geofence.</li>
+</ol>
+
+<h3>8.6 Employee attendance settings</h3>
+<p>On Edit Profile → Attendance, HR can set Using global policy or Custom timings for this employee. Edit timings / Save punch settings: Use global policy, Punch in (HH:MM), Punch out (HH:MM), In buffer (minutes), Out buffer (minutes). Biometrics show Registered or Not Registered. Reset Fingerprint/Face ID Registration for that employee.</p>
+
+<h2>9. Reimbursements</h2>
+<p class="meta">Nav: Reimbursements. FAB Apply if you can write.</p>
+<h3>9.1 How an employee applies</h3>
+<ol>
+  <li>Open Reimbursements. Review My claims. Empty: No reimbursement claims yet. Tap Apply to submit one.</li>
+  <li>Tap Apply. Title: Apply reimbursement.</li>
+  <li>Enter Claim date * (this decides the salary month), Type *, Title, Notes, and type-specific fields such as opening/closing km or a file.</li>
+  <li>If the type uses a manual amount, enter Amount (₹) *. Km types show a preview such as N km × ₹rate.</li>
+  <li>Tap Submit for Admin approval.</li>
+  <li>A pending claim can be withdrawn: Cancel request → Cancel claim? → Keep / Cancel claim. Success: Claim cancelled.</li>
+</ol>
+<p>Statuses: Pending, Approved, Rejected, Cancelled. Attachments may show Opening km, Closing km, Proof.</p>
+<h3>9.2 Approvers and admins</h3>
+<ul>
+  <li>Approvers see Pending approval (N) and Approve / Reject with optional remarks.</li>
+  <li>Configure types: New type / Edit type. Type name *; Who approves * (staff claims go to this person); Amount calculation: Opening/closing km × ₹/km or Manual amount; ₹ per km *; Fields; Requires proof; Required.</li>
+  <li>Apply on behalf: Employee *, Type *, amount or km fields → Apply &amp; auto-approve.</li>
+  <li>All claims opens All Reimbursements. Empty: No claims.</li>
+</ul>
+
+<h2>10. Recruitment</h2>
+<p class="meta">Nav: Recruitment. Tabs: Vacancies, My interviews; HR writers also see Requirements and Candidates.</p>
+<p>Staff with read access can browse Vacancies and complete My interviews.</p>
+<h4>How HR runs hiring</h4>
+<ol>
+  <li>Open Requirements → Add requirement. Fields: Institute *, Department, Designation * (must exist under Designations config), Appointment type *, Job location, Branch location, Vacancies, Reporting manager, CTC (optional), Required education, Required experience, Required skills. Validations: Select an institute / Select a designation / Select an appointment type / Fill department, job location, and branch.</li>
+  <li>Open Candidates → Add candidate: Full name *, Contact number *, Source *, Resume received, resume upload.</li>
+  <li>Open the candidate. Schedule next round: Interview type * and interviewer * are required. The interviewer needs a user account.</li>
+  <li>After the interview, Confirm interview outcome. The interviewer is then locked.</li>
+  <li>To hire: Hire to workforce → Employee code *, Birth date * (sets the login password), Offered salary, Personal email (optional), Expected/Actual joining, Hire remarks → Create employee.</li>
+</ol>
+<p>After hire the candidate record shows Offered salary, Expected joining, Actual joining, Hire remarks, and Hired employee #.</p>
+
+<h2>11. Repository</h2>
+<p class="meta">Nav: Repository.</p>
+<ol>
+  <li>Open Repository. Filter by Policy, Handbook, Form, or Other.</li>
+  <li>Tap a document to open it. Empty for staff: Company policies and documents will appear here.</li>
+  <li>Admin/HR can Upload: Title (required), Description (optional), Category.</li>
+  <li>Managers can remove a file after Remove document?</li>
+</ol>
+
+<h2>12. Payroll and salary administration</h2>
+<p>Payroll nav needs Payroll read. Other salary routes need Salary read. Mark-paid and structure writes need Salary write. Salary read alone unlocks Profile → Salary, not Payroll.</p>
+<h3>12.1 Payroll</h3>
+<p class="meta">Header: Entry, Structures, Records.</p>
+<ol>
+  <li>Open Payroll. Pick month and year.</li>
+  <li>Read KPIs: Employees, Calculated, Not calculated, Unpaid, Paid, Paid amount, Remaining, Total net.</li>
+  <li>Employee tiles show net pay and Unpaid/Paid. With salary write: Mark paid / Mark unpaid.</li>
+</ol>
+<h3>12.2 How to create a pay commission</h3>
+<ol>
+  <li>Open Payroll, then tap <strong>Structures</strong>. On Salary Structures, tap <strong>Commissions</strong>. Title: Pay Commissions.</li>
+  <li>Tap <strong>Add Commission</strong>. Dialog: Add Pay Commission.</li>
+  <li>Enter Name and Code. Code is filled from the name and can be edited. Optional: Description (optional).</li>
+  <li>Clone columns from: Start empty, or copy columns from an existing commission.</li>
+  <li>Leave <strong>Enable rule editor</strong> on unless this commission should use fixed amounts only.</li>
+  <li>Tap <strong>Create Commission</strong>.</li>
+  <li>Open the new commission. Title: Commission Columns.</li>
+  <li>Set Salary day basis: Working days (26/27 — exclude Sundays) or Calendar days (30/31).</li>
+  <li>Tap <strong>Add Column</strong>. Enter Display name, Identifier (optional), Category (Earning or Deduction), Evaluation Order. Turn on Allow rule configuration, Cut this on leave, and Cut this on absent as needed. Tap Add Column to save.</li>
+  <li>Repeat for every earning and deduction. Order controls calculation sequence — lower numbers run first. Use gaps of 10 so you can insert columns without renumbering.</li>
+</ol>
+<p>Status chips: Rule editor on / Fixed amounts only.</p>
+<h3>12.3 How to add a salary structure</h3>
+<p>A salary structure is created per designation and per pay commission. Create the designation and the commission first.</p>
+<ol>
+  <li>Confirm the job title exists under Configurations → Designations. Confirm the pay commission exists and has columns.</li>
+  <li>Open Payroll → <strong>Structures</strong>. Title: Salary Structures. Empty: No designations found.</li>
+  <li>Find the designation card. Each commission chip reads {commission}: Configured or Not Configured.</li>
+  <li>Tap <strong>Configure {commission name}</strong>. The app creates the template if it does not exist yet and opens Structure Rules.</li>
+  <li>On Structure Rules, work through Earnings and Deductions. Open a column and set the rule: Fixed amount, Sum of columns, Percentage of columns, or Conditional. Tap <strong>Save Rule</strong>.</li>
+  <li>Fixed amount uses Default Value (₹). Percentage uses Percentage (%). Conditional uses Condition, Column, Threshold (₹), Amount type, Amount (₹) or Percentage (%). Sum of columns uses earlier columns. If a later column depends on earlier ones and none exist: No prior columns available. Configure earlier columns first (e.g. Basic).</li>
+  <li>Employee view toggles show or hide columns on the employee salary tab. Cut on leave / absent toggles control attendance-based salary proration for that column.</li>
+  <li>Review <strong>Pay Summary Preview</strong>. When rules are saved, return to Salary Structures. The chip should read Configured.</li>
+  <li>Assign the commission to the employee: open Employee HR File → Edit Profile (Admin) → Salary → Select pay commission → <strong>Apply commission &amp; load structure</strong>.</li>
+</ol>
+<p>If the employee has no designation: Set employee designation in General Info before assigning pay commission. If no template exists: No salary structure for {designation} + {commission}. Configure it under Payroll → Structures. If the template has no rules: Structure exists but no column rules yet. Open Payroll → Structures and configure rules.</p>
+<h3>12.4 Salary Entry and Payroll Records</h3>
+<ol>
+  <li>Open Salary Entry. Select Employee &amp; Payroll Period, Month, Year. If commission is missing: Set pay commission on employee salary profile first. Assign it on the employee Salary tab with Apply commission &amp; load structure.</li>
+  <li>Adjust Earnings / Deductions overrides. Review Net Salary Payout. Save (Unpaid), then Mark Paid when salary is released.</li>
+  <li>Open Payroll Records. Filter Employee ID, Month, Year, All statuses / Unpaid / Paid. Tap a row to open Salary Slip — {monthYear} with Earnings, Deductions, Total Deductions, Net Pay.</li>
+</ol>
+
+<h2>13. Visitor Desk</h2>
+<p class="meta">Nav: Visitor Desk. Title: Front Desk Visitor Terminal (wide) or Visitor Terminal (compact).</p>
+<p>Select All Buildings / All Buildings (Overview), or one building. Tabs: Check-In Terminal and Live Ledger &amp; Courier. KPI cards: Checked In, Expected Today, Today's Check-Ins, Courier Packages. Toolbar: Show/Hide KPI row, Download this building’s entry poster QR, Buildings &amp; Operators, clock, Schedule visitor, Visitor Workflows &amp; Dropdowns (admin), Refresh Desk Data.</p>
+<h3>13.1 How to check in a visitor</h3>
+<ol>
+  <li>Add a building first if none exists: Add a building before checking in.</li>
+  <li>Select the building.</li>
+  <li>Enter a 10-digit Indian mobile starting with 6–9. Returning visitors are looked up automatically.</li>
+  <li>Enter VISITOR NAME * and Purpose of Visit *, plus host / assigned staff as the workflow requires.</li>
+  <li>Tap Check In → review Confirm Check-In Details → Confirm Check-In. Check-in needs desk check-in write (admins always).</li>
+</ol>
+<p>Check-in can send welcome email, WhatsApp, and MSG91 SMS according to Visitor Workflows and MSG91 settings. If the visitor type creates a CRM lead, the assigned sales person is stored on that lead. If a sales person is assigned directly, the same person is stored as the telecaller.</p>
+<h3>13.2 Other desk actions</h3>
+<ul>
+  <li>Schedule visitor — pre-register an expected visit and send the entry code when enabled.</li>
+  <li>Log Courier — record a package waiting for pickup. Courier Packages KPI shows pending pickup.</li>
+  <li>Buildings &amp; Operators — add buildings, gates, and desk operators.</li>
+  <li>Download the building Self Check-IN entry poster QR. Guests use /visitor-entry; that page is not in the HRMS sidebar.</li>
+  <li>Visitor Workflows &amp; Dropdowns — visitor-type workflows, WhatsApp/email templates, MSG91 SMS formats, and the Create CRM Lead on Check-In flag.</li>
+  <li>Live ledger — expected guests, checked-in visitors, reschedule, comments, edit visitor.</li>
+</ul>
+
+<h2>14. Business Diary</h2>
+<p class="meta">Nav: Business Diary. Managers also see Visitor Data.</p>
+<h4>How an employee adds a diary entry</h4>
+<ol>
+  <li>Open Business Diary. Filter by Search, Department, City, Year, Rating, Office / Branch. Status Saved or Submitted.</li>
+  <li>Tap New entry. Title: New Business Diary entry.</li>
+  <li>Fill Office / Branch, Department / Category, Assign to, Liaison Name, City, Year, Company Name, Name, Mobile Number, Alternate Number, Company Email ID, rating Good / Better / Best, Remarks, and business-card Front / Back.</li>
+  <li>Tap Save to keep it local, or Submit / Submit to Admin. Success: Submitted to Admin! Submitted rows stay with Admin if the employee deletes locally.</li>
+  <li>Use Download template, Import Excel, or Export Excel / PDF.</li>
+</ol>
+<p>Managers can switch Business Diary / Visitor Data (N), publish entries, and export Business Diary or Visitor Data. On the visitor tab they can edit a visitor or check in.</p>
+
+<h2>15. Workforce</h2>
+<p class="meta">Nav: Workforce. Title: Workforce Directory. Denied: You do not have permission to view the workforce administration.</p>
+<h3>15.1 How to create a new employee</h3>
+<p>Create Organization, Subsidiary Company, and Designation first if they are missing. The onboard dialog says: Establish a new employee record. Login password defaults to birth date (DDMMYYYY).</p>
+<ol>
+  <li>Open <strong>Workforce</strong>. Title: Workforce Directory.</li>
+  <li>Tap <strong>Add Employee</strong>. Dialog: Onboard New Employee.</li>
+  <li>Enter Full Name * (example: Dr. Rajesh Kumar). Abbreviation is auto-generated from the name, for example Jash Pandhi → JP.</li>
+  <li>Enter Employee Code * (example: GU1234).</li>
+  <li>Enter Personal Email (Gmail) and/or Official Email. Personal email is required if official email is empty and must be Gmail. Official email is required if personal email is empty. The two addresses must be different.</li>
+  <li>Choose Role. Leave it as Default (EMPLOYEE) unless the person needs another RBAC role.</li>
+  <li>Select Organization *, Subsidiary Company *, and Designation *. If Organization is empty: Nothing in Configurations → Organizations. Add one there first.</li>
+  <li>Enter Department * and choose Engagement Category *.</li>
+  <li>Pick Appointment Date * and Birth Date *. Birth date sets the first login password as DDMMYYYY.</li>
+  <li>Optionally set 1st Reporting, 2nd Reporting, and 3rd Reporting. Leave approvals are routed to these user accounts.</li>
+  <li>Set Platform Login Access: Allow Mobile App, Allow Web Browser, Allow browser after punch in? If the last switch is off, browser login is blocked while the person is on duty after punch-in.</li>
+  <li>Tap <strong>Finalize Records</strong>. Cancel closes the dialog without creating the employee.</li>
+  <li>After create, open the employee card to complete Personal, Address, Family, Academic, Bank, Documents, and Salary. Then create a login under Users if the person needs a system account beyond the default employee login.</li>
+</ol>
+<p>Validations: Appointment date is required. Birth date is required (sets the login password). Organization / Subsidiary Company / Designation required. Provide a personal email or an official email. Personal email must be a Gmail address. Personal email and official email must be different.</p>
+<p>A hired candidate can also become an employee from Recruitment → Candidate → Hire to workforce → Create employee.</p>
+<h3>15.2 How to manage an existing employee</h3>
+<ul>
+  <li>Search by name, code, or ID. Filter All Statuses, Active, On Leave, Inactive, Resigned, Terminated.</li>
+  <li>Toggle chips App, Browser, Browser after punch-in, or Configure App &amp; Browser login access.</li>
+  <li>Open the card to Employee HR File. Tabs match Profile. Button: Edit Profile (Admin).</li>
+  <li>Assign Position (Position Designation UUID). Admin only: Transfer Institute / Upgrade Designation. Transfer dialog Institute Transfer: Transfer to institute *, Reason for Transfer → Transfer. Upgrade dialog Designation Upgrade: New designation *, Reason for Upgrade → Upgrade.</li>
+  <li>Employment Assignments &amp; History → View All Logs (Profile changes · Assignments).</li>
+  <li>Terminate from Delete Employee → Terminate. The code and login can be reused. An already terminated record can be Permanently Delete after I understand and consent to permanent deletion.</li>
+</ul>
+<p>System Admin rows are login accounts: System Admin is a login account — manage it under Organisation → Users.</p>
+
+<h2>16. Users</h2>
+<p class="meta">Nav: Users. Title: System Users. Denied: You do not have permission to manage users.</p>
+<ol>
+  <li>Search by name or code. Filter All Status, Active, Inactive; All Roles; chip Locked only.</li>
+  <li>Tap Add User → Create User Account. Select Employee or enter Employee Code or ID, then Assign Role → Create Account. Validation: Please select or enter an employee code/ID and choose a role.</li>
+  <li>Edit User Account: Assigned Role, Status Active (Can Login) / Inactive (Suspended) → Save Changes.</li>
+  <li>View login &amp; password requires your current login password: Enter your current login password to view user credentials. Failure: Incorrect password. Verification failed.</li>
+  <li>Unlock with Unblock Login or Unblock &amp; Activate Account.</li>
+</ol>
+<p>Only Superadmin can create, modify, or delete Admin accounts. Superadmin accounts are hidden from other administrators.</p>
+
+<h2>17. Roles and permissions</h2>
+<p class="meta">Nav: Roles. Title: Roles &amp; Permissions. Tabs: Roles and Employees.</p>
+<ol>
+  <li>Search Find roles... or, on Employees, Find employees…</li>
+  <li>Tap Add Role → Create Custom Role: Role Name *, Role Description, Clone Permissions From (Optional). Reserved names SUPERADMIN, SYSTEMADMIN, SYSTEMADMINISTRATOR, and ADMIN cannot be created.</li>
+  <li>On a role card: Matrix, Edit Role, Delete Role. Core system roles cannot be deleted.</li>
+  <li>On Permission Matrix, grant Read, Write, Approve, Delete, Export, Assign, Config per module. Category filter includes HRMS. Set workforce visibility: No directory, Own profile only, Institute, or Organization-wide. Changes save as you toggle them. Refresh Matrix reloads.</li>
+  <li>On the Employees tab, open Matrix → Employee Permissions. Each action cycles Inherit → Allow → Deny. Reset / Reset overrides? clears overrides.</li>
+</ol>
+<p>Role badges: SUPERADMIN, SUPREME, SYSTEM ADMIN, DESIGNATION ROLE, UNIQUE ROLE. Designation roles copy: This role is created from a job designation. Employees with that designation get these permissions automatically.</p>
+
+<h2>18. Configurations</h2>
+<p class="meta">Nav: Configurations. Denied: You do not have access to Configurations. Intro: Manage organizations, subsidiary companies, designations, and every dropdown used across the app. Search: Search configurations…</p>
+<p>Organization masters tiles: Organizations (Companies); Subsidiary Companies (Child entities); Designations (Job titles); Letters (Templates); Storage (Capacity, admin); Notifications &amp; Emails (Catalog &amp; recipients); MSG91 SMS (When to send &amp; message format, Admin or IT Admin). The hub also lists recruitment lookups and dropdown options. ERP project lookups appear on the same hub because they are shared masters; they are not HRMS operational screens.</p>
+<h3>18.1 Organizations</h3>
+<ol>
+  <li>Open Organizations → Add organization.</li>
+  <li>Required: Organization Code, Name, Contact Person, Mobile No. (exactly 10 digits), Email, PAN No., GST No., Country, State, City, Address 1, Pin Code. Optional profile fields include Registration No., Establishment Year, Contact No., Web Address, CIN No., Address 2, Tag Line, Hosting URL, Page Size, Date Format.</li>
+  <li>Remove organization? deletes if unused, otherwise deactivates.</li>
+</ol>
+<h3>18.2 Subsidiary Companies</h3>
+<ol>
+  <li>Open Subsidiary Companies → Add Subsidiary Company. Fill Code *, Name *, Is a branch company? / Parent subcompany *, or Is a subsidiary / child company? / Parent organization *, plus the same company profile fields.</li>
+  <li>Row actions: Add Branch Company, Edit, active switch, Delete (Delete institute? / Delete branch company?).</li>
+  <li>Open a row for Institute Detail: name, code, employee count, employee list. Empty: No employees assigned to this institute.</li>
+</ol>
+<h3>18.3 Designations</h3>
+<p>Add Job Designation — Name → Add. This creates a matching designation role. List Job Designations. Active toggle. Delete designation? If employees or salary structures still use it, it is deactivated instead of deleted.</p>
+<h3>18.4 Letters Configuration</h3>
+<p>New template: Template Key (unique), Template Name, Paper size A2 / A3 / A4, Add text, Add logo, placeholders such as {{fullName}}, Save Template, Delete. Generate the actual letter from the employee’s Documents tab, then Generate Final so the employee can see it.</p>
+<h3>18.5 Notifications &amp; Emails</h3>
+<p>Denied: You do not have access to Notification settings. Tools: Gmail Compose (To / Cc / Bcc); Notification Studio / Broadcast Studio (Hero Banner Notification, Multi-Slide Carousel, Push + In-App + Branded Email, Branded Email Only); Saved Audiences &amp; Bulk Email Lists (Add Single Contact / Email, Import Pasted Emails). Per event chips: In-app, Push, Email.</p>
+<h3>18.6 MSG91 SMS</h3>
+<p>Denied: You do not have access to MSG91 settings.</p>
+<ol>
+  <li>Enter MSG91 Auth Key, DLT Sender ID, SMS Limit, Alert Threshold %, Alert Emails (comma-separated), Visitor Entry Code Template ID, and Visitor Check-in Template ID.</li>
+  <li>Under When to use MSG91, turn on Visitor Desk — new visit check-in and/or Visitor Desk — scheduled visit / entry code.</li>
+  <li>Edit Check-in SMS message and Scheduled visit SMS message. Placeholders: {{visitorName}}, {{buildingName}}, {{gateName}}, {{hostName}}, {{purpose}}, {{passNumber}}, {{entryCode}}, {{scheduledTime}}.</li>
+  <li>Tap Save MSG91 Settings. After a recharge, Reset Usage (On Recharge).</li>
+</ol>
+<p>CRM continues to send through BotBiz WhatsApp. MSG91 in HRMS is for Visitor Desk SMS.</p>
+<h3>18.7 Lookup lists</h3>
+<p>Open a dropdown category. Add option: Display label, Code (stored value) → Add. Empty code is derived from the label. Toggle active or Delete option? Duplicate codes in the same category are rejected.</p>
+<p>HRMS-relevant lists include Organization, Blood Group, Gender, Marital Status, Nationality, Mother Tongue, Caste Category, Employee Category, Department, Appointment Type, Shift, Family Relation, Degree Type, Academic Medium, HSC Stream, Experience Type, Bank Name, Religion, Interview Type, Interview Status, Candidate Source, Visitor Type, Visitor Purpose, Visitor Meeting Location, Visitor ID Type, Courier Company, Visitor Asset Type.</p>
+
+<h2>19. Storage, Audit, and Admin login logs</h2>
+<h3>19.1 Storage</h3>
+<p>Only Admin can view storage. The usage ring shows remaining capacity. Breakdown: Chat &amp; meeting files, Chat messages, Chat attachments, Meeting chat, Repository documents. Danger zone: Clear chat messages and files. Confirm with the admin password. This permanently deletes chat messages and files shared in chat. Photos, resumes, letters, repository documents, and recordings are kept. Confirm with Clear chat.</p>
+<h3>19.2 Audit</h3>
+<p>Workforce Audit Log records clicks, page views, actions, and data edits. Search field, value, actor... Filter employees (All Workforce plus named people), categories (All Logs, Clicks, Page Views, Actions, Data Edits), dates (All Time, Today, Yesterday, Last 7 Days, Last 30 Days, Custom Date), and modules (All Modules, Attendance, Leave, CRM, Tasks, ERP, Profile, RBAC). CRM and ERP appear only as audit filters.</p>
+<h3>19.3 Admin login logs</h3>
+<p>Denied: You do not have access to admin login logs. Search admin, IP, location, device, employee. Each card shows IP, Location, Device ID, Hardware ID, Platform, and Matched employee: {name} ({code}) or No employee device match.</p>
+
+<h2>20. Profile Approvals</h2>
+<p class="meta">Nav: Profile Approvals. Title: Profile Update Approvals. Denied: Access Denied: Admin or HR permissions required.</p>
+<p>This queue reviews employee change requests for Personal Info, Local Address, Permanent Address, Address, Other Info, and Bank Info. It is separate from leave / WFH approvals.</p>
+<ol>
+  <li>Filter PENDING, APPROVED, REJECTED, or ALL. Refresh Queue. Empty: No change requests in this queue.</li>
+  <li>Open a request and compare old and new values.</li>
+  <li>Tap Approve or Reject. Confirm Approve Request or Reject Request.</li>
+</ol>
+
+<h2>21. Live Tracking, Trips, and Tracking Hub</h2>
+<p>Sidebar tracking items show for tracking roles or tracking read. Live Tracking itself is limited to Superadmin, Admin, HR, and System Admin. Denied: Permission Denied. Only Admins and HR can view Live Tracking.</p>
+<ul>
+  <li><strong>Live Tracking:</strong> Employee Live Tracking. Filter Zone / All Zones. Tap an employee for Live route.</li>
+  <li><strong>Trips:</strong> Recorded Trips. Empty: No trips recorded yet. Status ACTIVE / COMPLETED, distance, Download trip video. Open a trip for Trip Replay.</li>
+  <li><strong>Tracking Hub</strong> (Field Intelligence): Trip storage retention — Keep trips for (days). Closed trips older than this many days are deleted automatically (including GPS points). Set 0 to keep forever. Save. Filter by date, Employee ID, and status All / Active / Completed / Anomalous. Clear Filters. Location availability (punch-in → punch-out) shows No GPS ping, Waiting for first GPS fix, or GPS signal lost. Open an employee for Location availability, or a trip for Trip Replay &amp; Gaps.</li>
+</ul>
+<p>Employees cannot sign out while a trip is active. Native employees complete Background Tracking Setup during onboarding (section 2.3).</p>
+
+<h2>22. Attendance Report</h2>
+<p class="meta">Nav: Attendance Report. Copy: Pick report type, month, and Excel columns. Admins / HR only.</p>
+<ol>
+  <li>Choose Day Wise (Monthly) or Employee Wise.</li>
+  <li>Pick the month and columns: All, Defaults, or None. Only selected columns appear in the Excel file.</li>
+  <li>Download Attendance Reports: Download Excel or Download PDF. You can download a Combined Single Report or separate reports in a ZIP.</li>
+</ol>
+
+<h2>23. NB Earth and Earth Dashboard</h2>
+<p>These screens appear under Earth when the role has Google Earth read. They are property inventory on a globe, not workforce KPIs.</p>
+<ul>
+  <li><strong>NB Earth:</strong> search places, filter All types and status, Refresh pins, Add property if you have write permission, open Earth dashboard. Denied by router: access denied for NB Earth.</li>
+  <li><strong>Earth Dashboard:</strong> Inventory, Portfolio value, Average price, Avg appreciation, MoM, YoY, Available, Price / area. Lists by city, recent records, and appreciation.</li>
+</ul>
+
+<h2>24. Notifications, Employee tree, Tasks, Support, Chat, Meet</h2>
+<p>These collaboration tabs appear in the HRMS sidebar when permitted. They are shared across suites.</p>
+<h3>24.1 Notifications</h3>
+<p>The bell opens the inbox: Mark as read, Clear, or open the full Notifications page. Full page tools: Push preferences, Mark all read, Refresh. Empty: No notifications yet.</p>
+<p>Push preferences: Quiet hours (default 22:00–07:00 Asia/Kolkata). Visitor and call alerts still notify. Per-module toggles: Leave / WFH, Support, Reimbursements, CRM leads, Announcements, Visitors, Tasks, Purchase, Punch reminders, Payment due, Profile changes, Meet / calls. Save preferences. Company admins can Notify all employees / Send to all employees. Punch reminders fire about 5 minutes before punch-in/out on working days.</p>
+<h3>24.2 Employee tree</h3>
+<p>Title Employee tree (Home card Org Chart). Subtitle: No published tree yet / Live · …. Tabs: Tree, Graph, Contacts. Search people, departments, contacts…. Staff view the published tree. Admins: Generate, Publish, Rename, Rebuild, Delete; grouping Department → lead → team or Reporting chain. Contacts: No contacts mapped yet / Edit contacts. The tree is built from Workforce reporting fields. Admin extras include Publish for everyone, Rename tree, Delete this tree?, Add permission.</p>
+<h3>24.3 Tasks</h3>
+<p>Tabs: Board or Board (N pending); Gantt. Sections: Timeline revisions; Waiting for your review; Extra approvals; My tasks (Assigned to you — accept or request a revised timeline when new); Assigned by me (Only 1st reporting can assign — people who list you as 1st reporting).</p>
+<p>Statuses: Awaiting acceptance, Ongoing, Completed, Changes requested, Timeline revision requested, Approved, Rejected.</p>
+<p>Assignee: Accept assignment; Request revised timeline; Mark completed / Mark completed (send back for review); Resume work; Add subtask / Add subtasks; Need approval from someone else.</p>
+<p>Assigner: Accept revised timeline / Keep original timeline; Approve &amp; close; Ask for changes; Reject.</p>
+<p>Assign task FAB appears only if you have reportees. Dialog: Task title *, Details, deadline, Extra approval (optional), subtasks, PDF/PPT attach.</p>
+<h3>24.4 Support</h3>
+<p>Employees see Support &amp; Help Desk. IT sees IT Support Operations. Filters: All, Open, In Review, In Queue, Resolved. Search by title, ticket #, or employee... IT tabs: My tickets and Tickets raised by others or All tickets; Show closed. Status labels: Open, In review, In Queue, Resolved, Closed. Queue: Queue #N.</p>
+<ol>
+  <li>Tap Raise ticket. Title: Raise support ticket / Describe your IT Issue.</li>
+  <li>Enter Title *, optional Assign to IT Member (Optional) (Auto-assign to available IT member; never self-assigned), Describe the problem *, and Screenshot or Photo (Optional) via Upload image or Paste image.</li>
+  <li>Tap Submit Ticket to IT Support. Snackbar: Ticket raised · {ticketNo}.</li>
+  <li>Chat on the ticket: Type a message or paste image (Ctrl+V)... After IT marks resolved, Confirm — close ticket or Deny — send back to IT.</li>
+</ol>
+<p>IT can Mark resolved, transfer/reassign, Request Remote PC Access (AnyDesk), set ETA, or Force close. Managers maintain Support handlers / IT Support assignees.</p>
+<h3>24.5 Chat</h3>
+<p>Tap New for New chat or New group. Search conversations. Composer: Type a message / Add a caption; Attach; send. Message menu: Reply, Copy, Forward, React, Edit, Delete. Self chat: Note to self. Voice: Voice call / Group voice call. Group: Group name. Unread count shows on the nav badge.</p>
+<h3>24.6 Meet</h3>
+<p>Hub: Meet with your team. Start now, join with a code, or schedule and invite people across the organisation.</p>
+<ul>
+  <li>Start instant meeting: Title (default Team meeting), Agenda (optional), Direct entry or Ask to join, Start now.</li>
+  <li>Join a meeting: Meeting code (hint abc-defg-hij) → Join. Guests join with a code.</li>
+  <li>Schedule a meet: Title, Agenda, Starts, Ends (optional), Ask to join, Host recording.</li>
+  <li>View scheduled → Scheduled meetings. View past meets → Past meetings. Recordings open from past meetings.</li>
+  <li>In the room: camera/mic, screen share, in-meeting chat, reactions, people, Copy meet link. Host: End meet.</li>
+</ul>
+
+<h2>25. How to create every HRMS record</h2>
+<p>This chapter is the create list for HRMS. Each item uses the button name on the screen.</p>
+
+<h3>25.1 Create a new employee</h3>
+<p>Workforce → Add Employee → Onboard New Employee → fill the required fields → Finalize Records. Full steps are in section 15.1.</p>
+<p>Second path: Recruitment → open the candidate → Hire to workforce → Employee code *, Birth date *, Offered salary, Personal email (optional), Expected joining, Actual joining, Hire remarks → Create employee.</p>
+
+<h3>25.2 Create a login account</h3>
+<ol>
+  <li>Users → Add User. Title: Create User Account.</li>
+  <li>Select Employee, or enter Employee Code or ID.</li>
+  <li>Assign Role → Create Account.</li>
+</ol>
+<p>Validation: Please select or enter an employee code/ID and choose a role. Superadmin can also create a company admin with Company / Organization Name, Admin Username, Initial Password, and Admin Role Tier.</p>
+
+<h3>25.3 Create a role</h3>
+<ol>
+  <li>Roles → Add Role. Dialog: Create Custom Role.</li>
+  <li>Enter Role Name. Example: Finance Lead, Store Incharge. Optional: Role Description and Clone Permissions From.</li>
+  <li>Save the role, then open Matrix and grant the permissions.</li>
+</ol>
+<p>Reserved names SUPERADMIN, SYSTEMADMIN, SYSTEMADMINISTRATOR, and ADMIN cannot be created. Adding a job designation also creates a matching designation role.</p>
+
+<h3>25.4 Create organization masters</h3>
+<ul>
+  <li><strong>Organization:</strong> Configurations → Organizations → Add organization. Required: Organization Code, Name, Contact Person, Mobile No. (10 digits), Email, PAN No., GST No., Country, State, City, Address 1, Pin Code.</li>
+  <li><strong>Subsidiary company:</strong> Configurations → Subsidiary Companies → Add Subsidiary Company. Required: Code, Name, and either parent subcompany or parent organization.</li>
+  <li><strong>Branch:</strong> on a subsidiary row, Add Branch Company.</li>
+  <li><strong>Designation:</strong> Configurations → Designations → Add Job Designation → Name → Add. Copy: For employees (Professor, Clerk, …). Creates a matching RBAC role for permissions.</li>
+  <li><strong>Dropdown option:</strong> open a lookup category → Add option → Display label and Code (stored value) → Add.</li>
+  <li><strong>Letter template:</strong> Configurations → Letters → New template → Template Key, Template Name, paper size, Add text, Add logo → Save Template.</li>
+</ul>
+
+<h3>25.5 Create pay commission and salary structure</h3>
+<p>Payroll → Structures → Commissions → Add Commission → Create Commission → Add Column. Then Salary Structures → Configure {commission} → Save Rule for each column. Full steps are in sections 12.2 and 12.3.</p>
+
+<h3>25.6 Create leave, holiday, and WFH records</h3>
+<ul>
+  <li><strong>Leave application:</strong> Leave → Apply Leave → Leave type *, From date *, To date *, Reason * → Submit application.</li>
+  <li><strong>Leave on behalf:</strong> Leave Admin → Apply on behalf → Employee ID *, Leave type *, From *, To *, Reason * → Apply Leave.</li>
+  <li><strong>Leave type:</strong> Leave Settings → Add leave type. Fields: Code *, Leave Type Name *, Days per Year (blank = unlimited), Carry Forward, Requires Document, Employee Can Apply, Allow half day, Cut salary, Active → Save.</li>
+  <li><strong>Holiday:</strong> Public Holidays → Add holiday → Name, Pick date, optional Optional holiday.</li>
+  <li><strong>WFH request:</strong> Leave → Apply for WFH → Day Type *, date, Remarks for WFH * → Submit WFH Request.</li>
+</ul>
+
+<h3>25.7 Create attendance records</h3>
+<ul>
+  <li><strong>Punch:</strong> Home → Punch in now, or Attendance → Punch In/Out. Today only, registered device, inside the zone.</li>
+  <li><strong>Manual punch:</strong> Manage Attendance → Add punch. Fields: Date *, Time (HH:MM) *, Punch In / Punch Out, Terminal / Device ID, Reason / Admin Note (Optional).</li>
+  <li><strong>Half-day window:</strong> Manage Attendance → Add half-day window → Add.</li>
+  <li><strong>Geofenced zone:</strong> Manage Geofenced Zones → Add Allowed Zone. Fields: Location Name, Latitude, Longitude, Radius (in km, e.g. 0.1 for 100m).</li>
+</ul>
+
+<h3>25.8 Create reimbursement records</h3>
+<ul>
+  <li><strong>Claim:</strong> Reimbursements → Apply → Claim date *, Type *, and type fields → Submit for Admin approval.</li>
+  <li><strong>Claim type:</strong> Configure types → New type. Fields: Type name *, Who approves *, Amount calculation, ₹ per km * if km-based, Add field, Requires proof.</li>
+  <li><strong>Claim on behalf:</strong> Apply on behalf → Employee *, Type * → Apply &amp; auto-approve.</li>
+</ul>
+
+<h3>25.9 Create recruitment records</h3>
+<ul>
+  <li><strong>Job requirement:</strong> Recruitment → Requirements → Add requirement. Dialog: New job requirement. Required: Institute *, Designation *, Appointment type *.</li>
+  <li><strong>Candidate:</strong> Candidates → Add candidate. Required: Full name *, Contact number *, Source *.</li>
+  <li><strong>Interview:</strong> open the candidate → Schedule next round. Interview type * and interviewer * are required.</li>
+  <li><strong>Employee from hire:</strong> Hire to workforce → Create employee.</li>
+</ul>
+
+<h3>25.10 Create front-desk and diary records</h3>
+<ul>
+  <li><strong>Building / desk:</strong> Visitor Desk → Buildings &amp; Operators → Add Building. Dialog: Add New Building / Desk. Required: BUILDING / SITE NAME *. Optional: CODE, GATE / RECEPTION NAME, GEOFENCED ATTENDANCE LOCATION, ASSIGNED DESK OPERATOR, ADDRESS / LOCATION NOTES → Add Building.</li>
+  <li><strong>Visitor check-in:</strong> select building, enter mobile and VISITOR NAME *, Purpose of Visit * → Check In → Confirm Check-In.</li>
+  <li><strong>Scheduled visit:</strong> Schedule visitor. Dialog: Schedule Visitor. Complete the visit fields and save so the guest appears under Expected Today.</li>
+  <li><strong>Courier:</strong> Log Courier. Use this for packages waiting for pickup or handoff.</li>
+  <li><strong>Visitor type / workflow:</strong> Visitor Workflows &amp; Dropdowns → Add Visitor Type &amp; Workflow → Add Type.</li>
+  <li><strong>Business diary entry:</strong> Business Diary → New entry → Save or Submit to Admin.</li>
+</ul>
+
+<h3>25.11 Create profile, document, and letter records</h3>
+<ul>
+  <li><strong>Family / emergency contact:</strong> Edit Profile → Family → + → mark Emergency contact.</li>
+  <li><strong>Academic record:</strong> Edit Profile → Academic → + → certificate and marksheets.</li>
+  <li><strong>Experience:</strong> Edit Profile → Add experience.</li>
+  <li><strong>Repository document:</strong> Repository → Upload. Dialog: Upload document. Title is required. Optional: Description, Category.</li>
+  <li><strong>Employee letter:</strong> employee Documents → Letters → New letter → Letter title → Create. Then Edit &amp; Generate and Generate Final so the employee can see it.</li>
+</ul>
+
+<h3>25.12 Create collaboration and other HRMS records</h3>
+<ul>
+  <li><strong>Task:</strong> Tasks → assign FAB. Required: Task title *. Only the assignee’s 1st reporting manager can assign.</li>
+  <li><strong>Support ticket:</strong> Support → Raise ticket → Title *, Describe the problem * → Submit Ticket to IT Support.</li>
+  <li><strong>Chat:</strong> Chat → New → New chat or New group.</li>
+  <li><strong>Meeting:</strong> Meet → Start instant meeting → Start now, or Schedule a meet.</li>
+  <li><strong>Employee tree:</strong> Employee tree → Generate → Generate employee tree → Generate tree → Publish for everyone.</li>
+  <li><strong>Saved audience / email list:</strong> Configurations → Notifications &amp; Emails → New List or Create Saved Audience List.</li>
+  <li><strong>Earth property:</strong> NB Earth → Add property → Property name and location fields → Add to globe.</li>
+</ul>
+
+<h2>26. Common how-to recipes</h2>
+<table>
+  <thead><tr><th>I want to…</th><th>Go to…</th><th>Then…</th></tr></thead>
+  <tbody>
+    <tr><td>Sign in the first time</td><td>Login</td><td>Allow location, Continue, set a new password, verify emails, add an emergency contact.</td></tr>
+    <tr><td>Punch in or out</td><td>Home or Attendance</td><td>Register device if asked, be inside the zone, punch today only, wait 20 minutes before punch-out.</td></tr>
+    <tr><td>Apply for leave</td><td>Leave → Apply Leave</td><td>Type, dates, reason of 5+ characters, document if required, Submit application.</td></tr>
+    <tr><td>Apply for WFH</td><td>Leave → Apply for WFH</td><td>Day type, session, dates, remarks, Submit WFH Request. Wait for HR approval.</td></tr>
+    <tr><td>Approve leave or WFH</td><td>Leave → Leave Approvals</td><td>Open Leave Requests or Work From Home, Approve or Reject with remarks.</td></tr>
+    <tr><td>Download a payslip</td><td>Profile → Salary</td><td>Wait until HR marks the month paid, then View or Download salary slip.</td></tr>
+    <tr><td>Update bank details</td><td>Profile → Edit Profile → Bank</td><td>Submit for approval. HR approves under Profile Approvals.</td></tr>
+    <tr><td>Create a new employee</td><td>Workforce → Add Employee</td><td>Fill Onboard New Employee, pick Appointment Date and Birth Date, Finalize Records. First password is birth date as DDMMYYYY. See sections 15.1 and 25.1.</td></tr>
+    <tr><td>Add a salary structure</td><td>Payroll → Structures</td><td>Create the commission and columns first, then Configure {commission} for the designation, Save Rule on each column, then Apply commission &amp; load structure on the employee. See sections 12.2, 12.3, and 25.5.</td></tr>
+    <tr><td>Create a login</td><td>Users → Add User</td><td>Select the employee, assign a role, Create Account.</td></tr>
+    <tr><td>Give someone a new permission</td><td>Roles → Matrix</td><td>Toggle Read/Write/Approve/Delete/Export/Assign/Config, or override one employee Inherit / Allow / Deny.</td></tr>
+    <tr><td>Run monthly payroll</td><td>Payroll</td><td>Confirm commissions and structures, calculate, Save (Unpaid), Mark Paid.</td></tr>
+    <tr><td>Check in a visitor</td><td>Visitor Desk</td><td>Select building, enter mobile and name, Check In, Confirm Check-In.</td></tr>
+    <tr><td>Change visitor SMS text</td><td>Configurations → MSG91 SMS</td><td>Edit the check-in or scheduled-visit SMS format and Save MSG91 Settings.</td></tr>
+    <tr><td>Raise an IT ticket</td><td>Support → Raise ticket</td><td>Title, description, optional screenshot, Submit Ticket to IT Support.</td></tr>
+    <tr><td>Assign a task</td><td>Tasks</td><td>You must be the assignee’s 1st reporting manager. Fill Task title, details, and deadline.</td></tr>
+    <tr><td>Add a holiday</td><td>Leave → Leave Admin → Holidays</td><td>Pick year, Add holiday, name and date.</td></tr>
+    <tr><td>Add an attendance zone</td><td>Attendance → Manage Geofenced Zones</td><td>Add Allowed Zone with name, latitude, longitude, radius.</td></tr>
+  </tbody>
+</table>
+
+<h2>27. Screen index</h2>
+<table>
+  <thead><tr><th>Screen</th><th>What it is for</th></tr></thead>
+  <tbody>
+    <tr><td>Dashboard / Admin Dashboard</td><td>HR KPIs, charts, recent joiners</td></tr>
+    <tr><td>Home</td><td>Punch, search, module cards, birthdays</td></tr>
+    <tr><td>Software Tour</td><td>Desktop walkthrough of permitted screens</td></tr>
+    <tr><td>Profile / Edit Profile / Employee HR File</td><td>Employee record, change requests, salary, letters</td></tr>
+    <tr><td>Leave / Apply Leave / Leave History</td><td>Balances, applications, WFH</td></tr>
+    <tr><td>Leave Admin / Leave Settings / Public Holidays</td><td>HR leave control</td></tr>
+    <tr><td>Approvals Queue / Approval History / Pending Leave Queue</td><td>Leave and WFH decisions</td></tr>
+    <tr><td>Attendance</td><td>Calendar and punch</td></tr>
+    <tr><td>Manage Attendance / Employee Attendance / Device Attendance / Geofenced Zones</td><td>Policy, manual punches, biometric sync, zones</td></tr>
+    <tr><td>Attendance Report</td><td>Day-wise or employee-wise Excel and PDF</td></tr>
+    <tr><td>Reimbursements / Apply / types / All Reimbursements</td><td>Expense claims and admin setup</td></tr>
+    <tr><td>Recruitment / Candidate</td><td>Vacancies, interviews, hire to workforce</td></tr>
+    <tr><td>Repository</td><td>Policies and company documents</td></tr>
+    <tr><td>Payroll / Pay Commissions / Commission Columns / Salary Structures / Structure Rules / Salary Entry / Payroll Records / Salary Slip</td><td>Create commissions, add salary structures, calculate salary, and issue slips</td></tr>
+    <tr><td>Visitor Desk / Front Desk Visitor Terminal</td><td>Check-in, schedule, courier, buildings, workflows</td></tr>
+    <tr><td>Business Diary / Visitor Data</td><td>Business contacts and desk visitors</td></tr>
+    <tr><td>Workforce Directory / Employee HR File</td><td>Directory, onboarding, terminate</td></tr>
+    <tr><td>System Users</td><td>Login accounts</td></tr>
+    <tr><td>Roles &amp; Permissions / Permission Matrix / Employee Permissions</td><td>Role and person-level permissions</td></tr>
+    <tr><td>Configurations / Organizations / Subsidiary Companies / Designations / Letters / Notifications &amp; Emails / MSG91 SMS / Lookups</td><td>Masters and messaging setup</td></tr>
+    <tr><td>Storage</td><td>Capacity and chat cleanup</td></tr>
+    <tr><td>Workforce Audit Log / Admin login logs</td><td>Activity and admin sign-in history</td></tr>
+    <tr><td>Profile Update Approvals</td><td>Employee profile change requests</td></tr>
+    <tr><td>Employee Live Tracking / Recorded Trips / Field Intelligence (Tracking Hub)</td><td>Field location and trip replay</td></tr>
+    <tr><td>NB Earth / Earth Dashboard</td><td>Property inventory</td></tr>
+    <tr><td>Notifications</td><td>Inbox and push preferences</td></tr>
+    <tr><td>Employee tree</td><td>Organisation chart and contacts</td></tr>
+    <tr><td>Tasks / Support / Chat / Meet</td><td>Work assignment and collaboration</td></tr>
+  </tbody>
+</table>
+
+<p class="small">This guide describes the HRMS screens and labels in the current NB application. A missing tab means the signed-in role does not have that permission. CRM Pre sales, Sales, and ERP project screens are outside this HRMS guide.</p>
+
+</body>
+</html>

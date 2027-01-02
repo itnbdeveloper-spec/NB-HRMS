@@ -100,6 +100,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     'Channel Partner',
     'Reference',
   ];
+  List<String> _budgetRanges = List<String>.from(CrmSettings.defaultBudgetRanges);
   List<String> _referenceTypes = [
     'B2B',
     'Employee',
@@ -143,6 +144,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   final _newReasonController = TextEditingController();
   final _newCnrRemarkController = TextEditingController();
   final _newSourceController = TextEditingController();
+  final _newBudgetRangeController = TextEditingController();
   final _newRefTypeController = TextEditingController();
 
   int _maxTelecallerActiveWorkload = 20;
@@ -196,6 +198,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     _newReasonController.dispose();
     _newCnrRemarkController.dispose();
     _newSourceController.dispose();
+    _newBudgetRangeController.dispose();
     _newRefTypeController.dispose();
     _maxWorkloadController.dispose();
     _untouchedTimeoutController.dispose();
@@ -267,6 +270,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _notInterestedReasons = List<String>.from(settings.notInterestedReasons);
       _cnrRemarks = List<String>.from(settings.cnrRemarks);
       _leadSources = List<String>.from(settings.leadSources);
+      _budgetRanges = List<String>.from(settings.budgetRanges);
       _referenceTypes = List<String>.from(settings.referenceTypes);
       _siteVisitDeskEmployeeId = settings.siteVisitDeskEmployeeId;
       _cpLeadsViewerEmployeeId = settings.cpLeadsViewerEmployeeId;
@@ -2385,12 +2389,24 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
               primaryColor: primaryColor,
             )
           else if (sectionId == 'lead_sources')
-            _buildLeadSourcesSection(
-              isDark: isDark,
-              cardBg: cardBg,
-              borderColor: borderColor,
-              textMuted: textMuted,
-              primaryColor: primaryColor,
+            Column(
+              children: [
+                _buildLeadSourcesSection(
+                  isDark: isDark,
+                  cardBg: cardBg,
+                  borderColor: borderColor,
+                  textMuted: textMuted,
+                  primaryColor: primaryColor,
+                ),
+                const SizedBox(height: 16),
+                _buildBudgetRangesSection(
+                  isDark: isDark,
+                  cardBg: cardBg,
+                  borderColor: borderColor,
+                  textMuted: textMuted,
+                  primaryColor: primaryColor,
+                ),
+              ],
             )
           else if (sectionId == 'reference_types')
             _buildReferenceTypesSection(
@@ -4723,6 +4739,86 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     );
   }
 
+  Widget _buildBudgetRangesSection({
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textMuted,
+    required Color primaryColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Budget Ranges',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : const Color(0xFF1E293B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Options shown in the Budget dropdown when adding or editing a lead.',
+            style: TextStyle(fontSize: 13, color: textMuted),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _budgetRanges.map((range) {
+              return Chip(
+                label: Text(range),
+                deleteIcon: _budgetRanges.length <= 1 ? null : const Icon(Icons.close_rounded, size: 16),
+                onDeleted: _budgetRanges.length <= 1
+                    ? null
+                    : () {
+                        setState(() {
+                          _budgetRanges.remove(range);
+                        });
+                      },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _newBudgetRangeController,
+                  decoration: InputDecoration(
+                    hintText: 'Add budget range, e.g. 3 Cr - 5 Cr',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onSubmitted: (_) => _addBudgetRange(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                onPressed: _addBudgetRange,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add'),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Reference Sub-Categories Section (Real Estate)
   // ---------------------------------------------------------------------------
@@ -5142,6 +5238,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       setState(() {
         _leadSources.add(text);
         _newSourceController.clear();
+      });
+    }
+  }
+
+  void _addBudgetRange() {
+    final text = _newBudgetRangeController.text.trim();
+    if (text.isEmpty) return;
+    if (!_budgetRanges.contains(text)) {
+      setState(() {
+        _budgetRanges.add(text);
+        _newBudgetRangeController.clear();
       });
     }
   }
@@ -5673,6 +5780,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         'finserve_application_fields': jsonEncode(_finserveApplicationFields.map((f) => f.toJson()).toList()),
         'not_interested_reasons': jsonEncode(_notInterestedReasons),
         'cnr_remarks': jsonEncode(_cnrRemarks),
+        'budget_ranges': jsonEncode(_budgetRanges),
         'excel_assigned_telecaller_ids': jsonEncode(_excelAssignedTelecallerIds),
         'webhook_assigned_telecaller_ids': jsonEncode(_webhookAssignedTelecallerIds),
         'google_assigned_telecaller_ids': jsonEncode(_googleAssignedTelecallerIds),
@@ -5694,6 +5802,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         'not_interested_reasons': jsonEncode(_notInterestedReasons),
         'cnr_remarks': jsonEncode(_cnrRemarks),
         'lead_sources': jsonEncode(_leadSources),
+        'budget_ranges': jsonEncode(_budgetRanges),
         'reference_types': jsonEncode(_referenceTypes),
         'site_visit_desk_employee_id': _siteVisitDeskEmployeeId?.toString() ?? '',
         'cp_leads_viewer_employee_id': _cpLeadsViewerEmployeeId?.toString() ?? '',

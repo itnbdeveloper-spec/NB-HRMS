@@ -190,6 +190,16 @@ class LeaveRepository {
     );
   }
 
+  Future<List<Map<String, dynamic>>> getAdminEmployees() async {
+    return _dio.getEnvelope<List<Map<String, dynamic>>>(
+      'leave/admin/employees',
+      parse: (raw) {
+        if (raw is! List) return [];
+        return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      },
+    );
+  }
+
   Future<List<LeaveType>> getAdminTypes() async {
     return _dio.getEnvelope<List<LeaveType>>(
       'leave/admin/types',

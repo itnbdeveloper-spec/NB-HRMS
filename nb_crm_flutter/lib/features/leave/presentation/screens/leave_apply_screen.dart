@@ -201,7 +201,9 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
         emptyMessage: 'No leave types available.',
         onRetry: () => context.read<LeaveBloc>().add(const LeaveRefreshRequested()),
         builder: (types) {
-          final applicable = types.where((t) => t.employeeCanApply && t.isActive).toList();
+          final applicable = types
+              .where((t) => t.employeeCanApply && t.isActive && t.code.toUpperCase() != 'WFH')
+              .toList();
           final selected = _selectedType(applicable);
           final docRequired = selected?.requiresDocument == true;
           final allowHalf = selected?.allowHalfDay ?? true;

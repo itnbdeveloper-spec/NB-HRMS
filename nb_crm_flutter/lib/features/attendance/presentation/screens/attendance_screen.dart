@@ -18,6 +18,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../profile/data/profile_repository.dart';
 import '../../data/attendance_repository.dart';
 import '../../domain/attendance_models.dart';
+import '../../../leave/data/leave_repository.dart';
 import '../../../leave/presentation/widgets/leave_shared_widgets.dart';
 import '../../../leave/presentation/widgets/wfh_dialogs.dart';
 import '../bloc/attendance_bloc.dart';
@@ -61,11 +62,34 @@ class _AttendanceViewState extends State<_AttendanceView> {
   DateTime? _punchLockedUntil;
   int _cooldownTick = 0;
   bool _autoPunchTriggered = false;
+  bool _canApplyWfh = false;
 
   @override
   void initState() {
     super.initState();
     _checkAutoPunchOnMount();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadWfhEligibility();
+    });
+  }
+
+  Future<void> _loadWfhEligibility() async {
+    try {
+      final eligibility = await context.read<LeaveRepository>().getWfhEligibility();
+      if (!mounted) return;
+      setState(() {
+        _canApplyWfh = eligibility['isSelectedEmployee'] == true ||
+            eligibility['eligible'] == true ||
+            eligibility['isAdmin'] == true ||
+            Permissions.isAdmin(context.read<AuthBloc>().state.user?.role) ||
+            context.read<AuthBloc>().state.user?.companyAdminGranted == true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      final auth = context.read<AuthBloc>().state;
+      setState(() => _canApplyWfh = Permissions.isAdmin(auth.user?.role) ||
+          auth.user?.companyAdminGranted == true);
+    }
   }
 
   void _checkAutoPunchOnMount() {
@@ -776,36 +800,37 @@ class _AttendanceViewState extends State<_AttendanceView> {
                     ),
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    DateTime? initDt;
-                    if (state.selectedDate.isNotEmpty) {
-                      initDt = DateTime.tryParse(state.selectedDate);
-                    }
-                    showApplyWfhDialog(
-                      context,
-                      initialDate: initDt,
-                      onSuccess: () {
-                        final empId = auth.user?.employeeId;
-                        context.read<AttendanceBloc>().add(AttendanceRefreshRequested(employeeId: empId));
-                      },
-                    );
-                  },
-                  icon: const Icon(Icons.home_work_rounded, size: 16, color: Color(0xFF0D9488)),
-                  label: const Text(
-                    'Mark WFH',
-                    style: TextStyle(
-                      color: Color(0xFF0D9488),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
+                if (_canApplyWfh)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      DateTime? initDt;
+                      if (state.selectedDate.isNotEmpty) {
+                        initDt = DateTime.tryParse(state.selectedDate);
+                      }
+                      showApplyWfhDialog(
+                        context,
+                        initialDate: initDt,
+                        onSuccess: () {
+                          final empId = auth.user?.employeeId;
+                          context.read<AttendanceBloc>().add(AttendanceRefreshRequested(employeeId: empId));
+                        },
+                      );
+                    },
+                    icon: const Icon(Icons.home_work_rounded, size: 16, color: Color(0xFF0D9488)),
+                    label: const Text(
+                      'Mark WFH',
+                      style: TextStyle(
+                        color: Color(0xFF0D9488),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Color(0xFF0D9488)),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                   ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFF0D9488)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 16),

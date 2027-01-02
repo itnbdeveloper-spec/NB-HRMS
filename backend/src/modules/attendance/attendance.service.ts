@@ -1306,7 +1306,7 @@ export const attendanceService = {
     employeeId: number;
     year: number;
     month: number;
-    /** WORKING_DAYS_26_27 (default) = calendar − Sundays; CALENDAR_30_31 = full calendar days. */
+    /** WORKING_DAYS_26_27 (default) = calendar − employee weekly offs; CALENDAR_30_31 = full calendar days. */
     payableDaysMode?: 'WORKING_DAYS_26_27' | 'CALENDAR_30_31';
   }) {
     const { from, to } = monthRangeYmd(params.year, params.month);
@@ -1367,19 +1367,21 @@ export const attendanceService = {
       .filter((d) => (d as { dayStatus?: string }).dayStatus === 'ABSENT')
       .map((d) => d.date);
     const daysInMonth = history.days.length;
-    const sundayCount = history.days.filter((d) => {
-      const [yy, mm, dd] = d.date.split('-').map(Number);
-      if (!yy || !mm || !dd) return false;
-      // Calendar weekday for Y-M-D (0 = Sunday)
-      return new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay() === 0;
-    }).length;
+    const generalInfo = await prisma.employeeGeneralInfo.findUnique({
+      where: { employeeId: params.employeeId },
+      select: { weeklyOffDays: true },
+    });
+    const weeklyOffDays = normalizeWeeklyOffDays(generalInfo?.weeklyOffDays);
+    const weeklyOffCount = history.days.filter((d) => weeklyOffDays.has(weekdayCodeFromYmd(d.date))).length;
+    const sundayCount = weeklyOffCount;
     const mode = params.payableDaysMode ?? 'WORKING_DAYS_26_27';
-    // WORKING_DAYS_26_27: calendar days minus Sundays (e.g. 31−4=27).
+    // WORKING_DAYS_26_27: calendar days minus the employee's marked weekly offs.
+    // Weekly off days stay paid; they are excluded from the payable-day divisor.
     // CALENDAR_30_31: full calendar month days (legacy 30/31 basis).
     const payableDays =
       mode === 'CALENDAR_30_31'
         ? Math.max(1, daysInMonth)
-        : Math.max(1, daysInMonth - sundayCount);
+        : Math.max(1, daysInMonth - weeklyOffCount);
     const salaryAbsentDays = absentDays + unpaidLeaveDays + halfDays * 0.5;
     const presentDaysForSalary = Math.max(
       0,

@@ -668,6 +668,7 @@ class CrmRepository {
     int? assignedToId,
     String? notInterestedReason,
     String? notInterestedRemark,
+    String? prospect,
   }) async {
     final updated = await _dio.patchEnvelope<CrmLead>(
       'crm/leads/$leadId/status',
@@ -682,11 +683,32 @@ class CrmRepository {
         if (assignedToId != null) 'assignedToId': assignedToId,
         if (notInterestedReason != null) 'notInterestedReason': notInterestedReason,
         if (notInterestedRemark != null) 'notInterestedRemark': notInterestedRemark,
+        if (prospect != null) 'prospect': prospect,
       },
       parse: (raw) => CrmLead.fromJson(Map<String, dynamic>.from(raw as Map)),
     );
     notifyLeadMutated();
     return updated;
+  }
+
+  Future<CrmLead> updateLeadProspect(String leadId, String prospect, {String source = 'STATUS'}) async {
+    final updated = await _dio.patchEnvelope<CrmLead>(
+      'crm/leads/$leadId/prospect',
+      data: {'prospect': prospect, 'source': source},
+      parse: (raw) => CrmLead.fromJson(Map<String, dynamic>.from(raw as Map)),
+    );
+    notifyLeadMutated();
+    return updated;
+  }
+
+  Future<List<Map<String, dynamic>>> getLeadProspectHistory(String leadId) async {
+    return _dio.getEnvelope<List<Map<String, dynamic>>>(
+      'crm/leads/$leadId/prospect-history',
+      parse: (raw) {
+        if (raw is! List) return [];
+        return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      },
+    );
   }
 
   Future<List<CrmFollowUp>> getDueFollowUpReminders() async {

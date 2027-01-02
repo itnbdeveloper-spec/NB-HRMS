@@ -14,6 +14,9 @@ import '../../domain/crm_models.dart';
 import '../../domain/hub_partner_model.dart';
 import '../widgets/crm_scope_selector.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
+import '../widgets/crm_prospect_dialog.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
+import '../../../auth/domain/permissions.dart';
 
 class _ChartData {
   final String x;
@@ -270,12 +273,22 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
         SnackBar(content: Text('Call failed: $e'), backgroundColor: Colors.red),
       );
     }
+    if (mounted) {
+      await requireCrmProspect(context, lead: lead, source: 'CALL');
+      if (mounted) _fetchData();
+    }
   }
 
   Future<void> _updateLeadStatus(CrmLead lead, CrmStatus nextStatus) async {
     if (lead.status == nextStatus) return;
+    final prospect = await requireCrmProspect(context, lead: lead, source: 'STATUS');
+    if (prospect == null || !mounted) return;
     try {
-      await context.read<CrmRepository>().updateLeadStatus(lead.id, status: nextStatus.backendValue);
+      await context.read<CrmRepository>().updateLeadStatus(
+            lead.id,
+            status: nextStatus.backendValue,
+            prospect: prospect,
+          );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -758,7 +771,11 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
     final altPhoneCtrls = lead.alternatePhoneNumbers
         .map((n) => TextEditingController(text: n))
         .toList();
+    final altNameCtrls = lead.alternateNames
+        .map((n) => TextEditingController(text: n))
+        .toList();
     bool saving = false;
+    final canEditIdentity = Permissions.isAdmin(context.read<AuthBloc>().state.user?.role);
 
     await showDialog<void>(
       context: context,
@@ -781,7 +798,8 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                   children: [
                     TextField(
                       controller: nameCtrl,
-                      enabled: !saving,
+                      enabled: !saving && canEditIdentity,
+                      readOnly: !canEditIdentity,
                       decoration: const InputDecoration(
                         labelText: 'Client Name *',
                         border: OutlineInputBorder(),
@@ -795,7 +813,8 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                           width: 88,
                           child: TextField(
                             controller: ccCtrl,
-                            enabled: !saving,
+                            enabled: !saving && canEditIdentity,
+                            readOnly: !canEditIdentity,
                             keyboardType: TextInputType.phone,
                             inputFormatters: [
                               FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
@@ -811,8 +830,18 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                         Expanded(
                           child: TextField(
                             controller: phoneCtrl,
-                            enabled: !saving,
+                            enabled: !saving && canEditIdentity,
+                            readOnly: !canEditIdentity,
                             keyboardType: TextInputType.phone,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(
+                                ccCtrl.text.replaceAll(RegExp(r'[^0-9]'), '') == '91' ||
+                                        ccCtrl.text.trim().isEmpty
+                                    ? 10
+                                    : 15,
+                              ),
+                            ],
                             decoration: const InputDecoration(
                               labelText: 'Phone Number *',
                               border: OutlineInputBorder(),
@@ -872,6 +901,57 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                                   ? null
                                   : () {
                                       final removed = altPhoneCtrls.removeAt(i);
+                                      setDlg(() {});
+                                      removed.dispose();
+                                    },
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Alternative Names',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: saving
+                              ? null
+                              : () => setDlg(() {
+                                    altNameCtrls.add(TextEditingController());
+                                  }),
+                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                          label: const Text('Add Name', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                    for (var i = 0; i < altNameCtrls.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: altNameCtrls[i],
+                                enabled: !saving,
+                                decoration: InputDecoration(
+                                  hintText: 'Alternative name ${i + 1}',
+                                  prefixIcon: const Icon(Icons.person_outline, size: 18),
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove name',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: saving
+                                  ? null
+                                  : () {
+                                      final removed = altNameCtrls.removeAt(i);
                                       setDlg(() {});
                                       removed.dispose();
                                     },
@@ -1077,11 +1157,22 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                         }
 
                         final rawP = phoneCtrl.text.trim();
+                        final nationalDigits = rawP.replaceAll(RegExp(r'\D'), '');
+                        final ccDigits = ccCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                        if (!rawP.contains('*') &&
+                            (ccDigits.isEmpty || ccDigits == '91') &&
+                            nationalDigits.isNotEmpty &&
+                            nationalDigits.length != 10) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Indian mobile numbers (+91) must be exactly 10 digits.')),
+                          );
+                          return;
+                        }
                         final composedPhone = rawP.contains('*')
                             ? lead.phone
                             : composeInternationalPhone(
                                 countryCode: ccCtrl.text,
-                                nationalNumber: rawP.replaceAll(RegExp(r'\D'), ''),
+                                nationalNumber: nationalDigits,
                               );
                         final cpPhone = composeInternationalPhone(
                           countryCode: cpCcCtrl.text,
@@ -1108,6 +1199,17 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                           customFields['alternatePhone'] = null;
                           customFields['Alternate Phone'] = null;
                           customFields['Secondary Phone'] = null;
+                        }
+                        final altNames = altNameCtrls
+                            .map((c) => c.text.trim())
+                            .where((s) => s.isNotEmpty)
+                            .toList();
+                        if (altNames.isNotEmpty) {
+                          customFields['alternateNames'] = altNames;
+                          customFields['altName'] = altNames.first;
+                        } else {
+                          customFields['alternateNames'] = null;
+                          customFields['altName'] = null;
                         }
 
                         if (selectedLeadSource == 'With CP') {
@@ -1142,8 +1244,8 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
                         setDlg(() => saving = true);
                         try {
                           await context.read<CrmRepository>().updateLead(lead.id, {
-                            'name': name,
-                            if (composedPhone.isNotEmpty) 'phone': composedPhone,
+                            'name': canEditIdentity ? name : lead.name,
+                            if (canEditIdentity && composedPhone.isNotEmpty) 'phone': composedPhone,
                             'channelPartnerName': selectedLeadSource == 'With CP' ? cpName : null,
                             'referenceType': selectedLeadSource == 'Reference' ? selectedRefType : null,
                             'referenceName': selectedLeadSource == 'Reference' ? refName : null,
@@ -1182,6 +1284,9 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
       cpPhoneCtrl.dispose();
       refNameCtrl.dispose();
       for (final c in altPhoneCtrls) {
+        c.dispose();
+      }
+      for (final c in altNameCtrls) {
         c.dispose();
       }
     });

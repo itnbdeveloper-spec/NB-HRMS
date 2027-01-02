@@ -353,3 +353,19 @@ export function isNriPhone(rawPhone: any, rawCountryCode?: any): boolean {
   }
   return Boolean(norm.countryCode && norm.countryCode !== '91');
 }
+
+/** Indian (+91) mobile numbers must be exactly 10 digits. */
+export function assertIndianMobileTenDigits(rawPhone: any, rawCountryCode?: any): void {
+  const phone = String(rawPhone ?? '').trim();
+  if (!phone) return;
+  const explicitCc = String(rawCountryCode ?? '').replace(/\D/g, '');
+  const norm = normalizePhoneWithCountryCode(phone, rawCountryCode);
+  const cc = explicitCc || norm.countryCode || '91';
+  const looksIndian =
+    cc === '91' ||
+    (!explicitCc && !phone.startsWith('+') && phone.replace(/\D/g, '').length <= 12);
+  if (!looksIndian) return;
+  if (norm.nationalNumber.length !== 10) {
+    throw new Error('Indian mobile numbers (+91) must be exactly 10 digits.');
+  }
+}

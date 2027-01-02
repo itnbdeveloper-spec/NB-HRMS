@@ -707,6 +707,7 @@ export const crmController = {
         notInterestedReason,
         notInterestedRemark,
         scheduledVisitAt,
+        prospect,
       } = req.body;
       const authUser = (req as any).user;
 
@@ -721,11 +722,13 @@ export const crmController = {
           notInterestedReason,
           notInterestedRemark,
           scheduledVisitAt,
+          prospect,
         },
         {
           userId: authUser?.id,
           employeeId: authUser?.employeeId,
           role: authUser?.role,
+          companyAdminGranted: authUser?.companyAdminGranted === true,
         },
       );
       res.json(ok(updated));
@@ -817,10 +820,36 @@ export const crmController = {
         userId: authUser?.id,
         employeeId: authUser?.employeeId,
         role: authUser?.role,
+        companyAdminGranted: authUser?.companyAdminGranted === true,
       });
       res.json(ok(updated));
     } catch (err: any) {
       res.status(400).json(fail(err.message || 'Failed to update lead'));
+    }
+  },
+
+  async updateLeadProspect(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const authUser = (req as any).user;
+      const updated = await crmService.updateLeadProspect(id, req.body?.prospect, {
+        userId: authUser?.id,
+        employeeId: authUser?.employeeId,
+        role: authUser?.role,
+      }, req.body?.source || 'CALL');
+      res.json(ok(updated));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to update prospect'));
+    }
+  },
+
+  async getLeadProspectHistory(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const history = await crmService.getLeadProspectHistory(id);
+      res.json(ok(history));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to load prospect history'));
     }
   },
 
@@ -832,6 +861,7 @@ export const crmController = {
         userId: authUser?.id,
         employeeId: authUser?.employeeId,
         role: authUser?.role,
+        companyAdminGranted: authUser?.companyAdminGranted === true,
       });
       res.json(ok(result));
     } catch (err: any) {

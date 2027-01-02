@@ -456,7 +456,7 @@ const AGGREGATE_COLUMNS = new Set(['gross_pay', 'total_deductions', 'net_pay', '
  * (gross_salary, gross_pay, deduction mirrors, etc.) stay consistent.
  *
  * payable = A * (D - cutDays) / D
- * D = payable working days (calendar days minus Sundays)
+ * D = payable working days (calendar days minus the employee's weekly offs)
  * cutDays = (cutOnAbsent ? absentDays + halfDays×0.5 : 0) + (cutOnLeave ? unpaidLeaveDays : 0)
  */
 export function buildAttendanceCutOverrides(

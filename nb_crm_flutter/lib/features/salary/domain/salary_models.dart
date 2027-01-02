@@ -95,7 +95,7 @@ class PayCommission {
   final String? description;
   final bool isActive;
   final bool ruleEditorEnabled;
-  /// WORKING_DAYS_26_27 = calendar − Sundays; CALENDAR_30_31 = full calendar month.
+  /// WORKING_DAYS_26_27 = calendar − weekly offs; CALENDAR_30_31 = full calendar month.
   final String payableDaysMode;
   final int sortOrder;
   final PayCommissionCounts? counts;

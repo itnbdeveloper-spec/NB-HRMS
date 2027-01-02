@@ -42,8 +42,11 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
       final myApps = await repo.getMyWfhApplications();
       if (mounted) {
         setState(() {
-          _isEligible = res['eligible'] == true;
-          _isAdmin = res['isAdmin'] == true || widget.canAdmin;
+          _isEligible = res['isSelectedEmployee'] == true ||
+              res['eligible'] == true ||
+              res['isAdmin'] == true ||
+              widget.canAdmin;
+          _isAdmin = widget.canAdmin || res['isAdmin'] == true;
           _pendingCount = myApps.where((a) => a.status.toUpperCase() == 'PENDING').length;
           _loading = false;
         });
@@ -51,7 +54,7 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _isEligible = widget.canAdmin;
+          _isEligible = false;
           _isAdmin = widget.canAdmin;
           _loading = false;
         });
@@ -98,14 +101,14 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: accentColor.withValues(alpha: 0.3)),
               ),
-              child: Row(
+              child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.check_circle_rounded, size: 12, color: accentColor),
-                  const SizedBox(width: 4),
+                  Icon(Icons.check_circle_rounded, size: 12, color: accentColor),
+                  SizedBox(width: 4),
                   Text(
-                    _isAdmin ? 'Admin / WFH Enabled' : 'Eligible for WFH',
-                    style: const TextStyle(
+                    'Eligible for WFH',
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: accentColor,
@@ -185,53 +188,55 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
                 spacing: 12,
                 runSpacing: 10,
                 children: [
-                  FilledButton.icon(
-                    onPressed: () => showApplyWfhDialog(
-                      context,
-                      onSuccess: () {
-                        _loadEligibility();
-                        widget.onRefresh?.call();
-                      },
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: accentColor,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                  if (_isEligible || _isAdmin) ...[
+                    FilledButton.icon(
+                      onPressed: () => showApplyWfhDialog(
+                        context,
+                        onSuccess: () {
+                          _loadEligibility();
+                          widget.onRefresh?.call();
+                        },
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                    icon: const Icon(Icons.add_task_rounded, size: 16),
-                    label: const Text(
-                      'Apply for WFH',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => showMyWfhRequestsDialog(context),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: isDark ? Colors.white : const Color(0xFF212F3D),
-                      side: BorderSide(
-                        color: isDark ? Colors.white24 : Colors.grey.shade300,
-                        width: 1.2,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accentColor,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                      icon: const Icon(Icons.add_task_rounded, size: 16),
+                      label: const Text(
+                        'Apply for WFH',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     ),
-                    icon: Icon(
-                      Icons.history_rounded,
-                      size: 16,
-                      color: isDark ? Colors.white70 : const Color(0xFF607D8B),
+                    OutlinedButton.icon(
+                      onPressed: () => showMyWfhRequestsDialog(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: isDark ? Colors.white : const Color(0xFF212F3D),
+                        side: BorderSide(
+                          color: isDark ? Colors.white24 : Colors.grey.shade300,
+                          width: 1.2,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      ),
+                      icon: Icon(
+                        Icons.history_rounded,
+                        size: 16,
+                        color: isDark ? Colors.white70 : const Color(0xFF607D8B),
+                      ),
+                      label: Text(
+                        _pendingCount > 0
+                            ? 'My Requests ($_pendingCount Pending)'
+                            : 'My WFH Requests',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
                     ),
-                    label: Text(
-                      _pendingCount > 0
-                          ? 'My Requests ($_pendingCount Pending)'
-                          : 'My WFH Requests',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                    ),
-                  ),
+                  ],
                   if (_isAdmin) ...[
                     OutlinedButton.icon(
                       onPressed: () => context.go('/approvals'),
@@ -313,6 +318,36 @@ Future<void> showApplyWfhDialog(
   final isDark = Theme.of(context).brightness == Brightness.dark;
   const accentColor = Color(0xFF0D9488);
   final isEditing = existingApplication != null;
+
+  try {
+    final eligibility = await context.read<LeaveRepository>().getWfhEligibility();
+    final allowed = eligibility['isSelectedEmployee'] == true ||
+        eligibility['eligible'] == true ||
+        eligibility['isAdmin'] == true;
+    if (!allowed) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to verify WFH access. Please try again.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+    return;
+  }
+
+  if (!context.mounted) return;
 
   DateTime fromDate = (isEditing ? DateTime.tryParse(existingApplication.fromDate) : null) ??
       initialDate ??

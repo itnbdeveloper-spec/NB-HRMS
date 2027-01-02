@@ -30,6 +30,7 @@ import '../widgets/crm_nineance_dialer_panel.dart';
 import '../widgets/crm_scope_selector.dart';
 import '../widgets/crm_telecaller_status_dialog.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
+import '../widgets/crm_prospect_dialog.dart';
 
 
 class CrmPreSalesScreen extends StatelessWidget {
@@ -2660,11 +2661,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                       tooltip: 'Merge duplicate lead',
                                       onPressed: () => _showMergeLeadModal(context, lead),
                                     ),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
-                                      tooltip: 'Move to Bin',
-                                      onPressed: () => _confirmMoveToBin(context, lead),
-                                    ),
+                                    if (isAdmin)
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
+                                        tooltip: 'Move to Bin',
+                                        onPressed: () => _confirmMoveToBin(context, lead),
+                                      ),
                                   ],
                                 ],
                               ),
@@ -3282,7 +3284,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                     ],
                                   ),
                                 ),
-                                const PopupMenuItem(
+                                if (isAdmin)
+                                  const PopupMenuItem(
                                   value: 'bin',
                                   child: Row(
                                     children: [
@@ -4484,6 +4487,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         );
       }
     } catch (_) {}
+
+    if (mounted) {
+      await requireCrmProspect(context, lead: lead, source: 'CALL');
+    }
 
     if (mounted) {
       _showFollowUpSchedulingModal(context, lead);
@@ -11197,11 +11204,15 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       controllers[col.columnKey] = TextEditingController();
     }
     String selectedLeadSource = 'Walk-in';
+    final otherSourceNameController = TextEditingController();
+    String? selectedCampaignId;
+    String? selectedBudgetRange;
     final cpNameController = TextEditingController();
     final cpPhoneController = TextEditingController();
     final cpCountryCodeController = TextEditingController(text: '+91');
     final phoneCountryCodeController = TextEditingController(text: '+91');
     final altPhoneControllers = <TextEditingController>[];
+    final altNameControllers = <TextEditingController>[];
     final refNameController = TextEditingController();
     final locationController = TextEditingController();
     final occupationController = TextEditingController();
@@ -11234,6 +11245,11 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     final isDialogAdmin = Permissions.isAdmin(context.read<AuthBloc>().state.user?.role);
 
     final leadsStateAtOpen = context.read<CrmLeadsBloc>().state;
+    selectedCampaignId = (leadsStateAtOpen.selectedCampaignId != null &&
+            leadsStateAtOpen.selectedCampaignId != 'ALL' &&
+            leadsStateAtOpen.campaigns.any((c) => c.id == leadsStateAtOpen.selectedCampaignId))
+        ? leadsStateAtOpen.selectedCampaignId
+        : (leadsStateAtOpen.campaigns.isNotEmpty ? leadsStateAtOpen.campaigns.first.id : null);
     final activeCampAtOpen = leadsStateAtOpen.campaigns
         .where((c) => c.id == leadsStateAtOpen.selectedCampaignId)
         .firstOrNull;
@@ -11608,6 +11624,37 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       ],
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Campaign *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 6),
+                        NbDropdownButtonFormField<String>(
+                          value: leadsStateAtOpen.campaigns.any((c) => c.id == selectedCampaignId)
+                              ? selectedCampaignId
+                              : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            prefixIcon: Icon(Icons.campaign_rounded),
+                            hintText: 'Select campaign',
+                          ),
+                          items: leadsStateAtOpen.campaigns
+                              .map((c) => DropdownMenuItem(
+                                    value: c.id,
+                                    child: Text(c.name, overflow: TextOverflow.ellipsis),
+                                  ))
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) setDialogState(() => selectedCampaignId = val);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+
                   // Unified Lead Source Selection with With CP, Walk-in, WhatsApp Lead, Hoardings, Newspaper, Meta
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
@@ -11745,6 +11792,27 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 ),
                               ),
                             ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  if (selectedLeadSource == 'Other') ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Name of source *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: otherSourceNameController,
+                            decoration: const InputDecoration(
+                              hintText: 'Enter source name',
+                              prefixIcon: Icon(Icons.label_outline_rounded, size: 20),
+                              border: OutlineInputBorder(),
+                            ),
                           ),
                         ],
                       ),
@@ -11898,7 +11966,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               keyboardType: TextInputType.phone,
                                     inputFormatters: [
                                       FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(15),
+                                      LengthLimitingTextInputFormatter(
+                                        phoneCountryCodeController.text.replaceAll(RegExp(r'[^0-9]'), '') == '91' ||
+                                                phoneCountryCodeController.text.trim().isEmpty
+                                            ? 10
+                                            : 15,
+                                      ),
                                     ],
                               onChanged: (val) async {
                                 triggerVisitorLookup(val, setDialogState);
@@ -12151,8 +12224,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 controller: altPhoneControllers[i],
                                 keyboardType: TextInputType.phone,
                                 inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
-                                  LengthLimitingTextInputFormatter(18),
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(10),
                                 ],
                                 decoration: InputDecoration(
                                   hintText: 'Alternative number ${i + 1}',
@@ -12168,6 +12241,62 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                               icon: const Icon(Icons.close_rounded, size: 18),
                               onPressed: () {
                                 final removed = altPhoneControllers.removeAt(i);
+                                setDialogState(() {});
+                                removed.dispose();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Alternative Names',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => setDialogState(() {
+                            altNameControllers.add(TextEditingController());
+                          }),
+                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                          label: const Text('Add Name', style: TextStyle(fontSize: 12)),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        ),
+                      ],
+                    ),
+                    for (var i = 0; i < altNameControllers.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: altNameControllers[i],
+                                decoration: InputDecoration(
+                                  hintText: 'Alternative name ${i + 1}',
+                                  prefixIcon: const Icon(Icons.person_outline, size: 18),
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: 'Remove name',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                final removed = altNameControllers.removeAt(i);
                                 setDialogState(() {});
                                 removed.dispose();
                               },
@@ -12277,12 +12406,73 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     children: [
                       const Text('Budget Range', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 6),
-                      TextField(
-                        controller: budgetRangeController,
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. 3 Cr - 5 Cr',
-                          border: OutlineInputBorder(),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: NbDropdownButtonFormField<String>(
+                              value: (settings?.budgetRanges ?? CrmSettings.defaultBudgetRanges)
+                                      .contains(selectedBudgetRange)
+                                  ? selectedBudgetRange
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                hintText: 'Select budget range',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: (settings?.budgetRanges ?? CrmSettings.defaultBudgetRanges)
+                                  .map((opt) => DropdownMenuItem(value: opt, child: Text(opt, overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (val) => setDialogState(() {
+                                selectedBudgetRange = val;
+                                budgetRangeController.text = val ?? '';
+                              }),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Add budget range',
+                            onPressed: () async {
+                              final ctrl = TextEditingController();
+                              final added = await showDialog<String>(
+                                context: ctx,
+                                builder: (dCtx) => AlertDialog(
+                                  title: const Text('Add budget range'),
+                                  content: TextField(
+                                    controller: ctrl,
+                                    decoration: const InputDecoration(
+                                      hintText: 'e.g. 3 Cr - 5 Cr',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancel')),
+                                    FilledButton(
+                                      onPressed: () => Navigator.pop(dCtx, ctrl.text.trim()),
+                                      child: const Text('Add'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              ctrl.dispose();
+                              if (added == null || added.isEmpty) return;
+                              try {
+                                final current = List<String>.from(settings?.budgetRanges ?? CrmSettings.defaultBudgetRanges);
+                                if (!current.contains(added)) current.add(added);
+                                await context.read<CrmRepository>().updateSettings({
+                                  'budget_ranges': current,
+                                });
+                                if (context.mounted) {
+                                  context.read<CrmLeadsBloc>().add(const CrmLeadsRefreshRequested());
+                                }
+                              } catch (_) {}
+                              setDialogState(() {
+                                selectedBudgetRange = added;
+                                budgetRangeController.text = added;
+                              });
+                            },
+                            icon: const Icon(Icons.add_circle_outline_rounded),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -12345,7 +12535,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 subtitle: const Text(
-                  'Opens the WhatsApp template dialog for this new lead',
+                  'Sends the configured welcome template automatically after create',
                   style: TextStyle(fontSize: 11),
                 ),
                 ),
@@ -12402,13 +12592,36 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                   '';
             }
 
+            final nationalDigits = phone.replaceAll(RegExp(r'[^0-9]'), '');
             phone = composeInternationalPhone(
               countryCode: phoneCountryCodeController.text,
               nationalNumber: phone,
             );
-            if (phone.isEmpty || phone.length < 7) {
+            if (phone.isEmpty || nationalDigits.length < 7) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Enter a valid phone number (with country code).')),
+              );
+              return;
+            }
+            final addCc = phoneCountryCodeController.text.replaceAll(RegExp(r'[^0-9]'), '');
+            if ((addCc.isEmpty || addCc == '91') && nationalDigits.length != 10) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Indian mobile numbers (+91) must be exactly 10 digits.')),
+              );
+              return;
+            }
+            if (selectedCampaignId == null ||
+                selectedCampaignId!.isEmpty ||
+                selectedCampaignId == 'ALL' ||
+                !leadsStateAtOpen.campaigns.any((c) => c.id == selectedCampaignId)) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Please select a campaign.')),
+              );
+              return;
+            }
+            if (selectedLeadSource == 'Other' && otherSourceNameController.text.trim().isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Please enter Name of source.')),
               );
               return;
             }
@@ -12446,6 +12659,18 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             customFields['source'] = selectedLeadSource;
             customFields['leadSource'] = selectedLeadSource;
             customFields['lead_source_type'] = selectedLeadSource;
+            if (selectedLeadSource == 'Other') {
+              customFields['sourceName'] = otherSourceNameController.text.trim();
+              customFields['leadSourceOtherName'] = otherSourceNameController.text.trim();
+            }
+            final altNames = altNameControllers
+                .map((c) => c.text.trim())
+                .where((s) => s.isNotEmpty)
+                .toList();
+            if (altNames.isNotEmpty) {
+              customFields['alternateNames'] = altNames;
+              customFields['altName'] = altNames.first;
+            }
             final altPhones = altPhoneControllers
                 .map((c) => c.text.trim())
                 .where((s) => s.isNotEmpty)
@@ -12501,12 +12726,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
               return;
             }
 
-            final leadsState = context.read<CrmLeadsBloc>().state;
-            final activeCampaignId = leadsState.selectedCampaignId;
-            final campaigns = leadsState.campaigns;
-            final effectiveCampaignId = (activeCampaignId != null && activeCampaignId.isNotEmpty)
-                ? activeCampaignId
-                : (campaigns.isNotEmpty ? campaigns.first.id : null);
+            final effectiveCampaignId = selectedCampaignId;
 
             final shouldSendWa = sendWhatsapp;
             final payload = <String, dynamic>{
@@ -12530,7 +12750,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             Navigator.pop(dialogCtx);
 
             try {
-              final created = await context.read<CrmRepository>().createLead(payload);
+              await context.read<CrmRepository>().createLead(payload);
               if (!context.mounted) return;
               context.read<CrmLeadsBloc>().add(const CrmLeadsRefreshRequested());
               ScaffoldMessenger.of(context).showSnackBar(
@@ -12541,10 +12761,11 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                 ),
               );
               if (shouldSendWa) {
-                showSendWhatsappDialog(
-                  context,
-                  lead: created,
-                  preferredTemplateName: 'newlead',
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('WhatsApp welcome template is being sent automatically.'),
+                    duration: Duration(seconds: 2),
+                  ),
                 );
               }
             } catch (e) {
@@ -12574,6 +12795,10 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       for (final c in altPhoneControllers) {
         c.dispose();
       }
+      for (final c in altNameControllers) {
+        c.dispose();
+      }
+      otherSourceNameController.dispose();
     });
   }
 
@@ -12590,6 +12815,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     final isFinserve = CrmRepository.crmScopeNotifier.value == 'NB_FINSERVE';
     final isLeadBooked = lead.status == CrmStatus.bookingConfirmed || lead.proposals.any((p) => p.isBooked);
     final effectiveReadOnly = isReadOnly || isLeadBooked;
+    final canEditIdentity = Permissions.isAdmin(context.read<AuthBloc>().state.user?.role);
+    final identityReadOnly = effectiveReadOnly || !canEditIdentity;
 
     final initialRawPhone = lead.phone.isNotEmpty
         ? lead.phone
@@ -12784,6 +13011,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     final cpPhoneController = TextEditingController(text: parsedCpPhone.nationalNumber);
     final refNameController = TextEditingController(text: existingRefName);
     final altPhoneControllers = lead.alternatePhoneNumbers
+        .map((n) => TextEditingController(text: n))
+        .toList();
+    final altNameControllers = lead.alternateNames
         .map((n) => TextEditingController(text: n))
         .toList();
     final uploadedDocs = <String, Map<String, dynamic>>{};
@@ -13153,6 +13383,18 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         keyLower.contains('loan') ||
                         keyLower.contains('project'));
                     final isBudgetCol = isFinserve && (labelLower == 'budget' || keyLower == 'budget' || labelLower == 'amount' || keyLower == 'amount');
+                    final isNameCol = keyLower == 'client_name' ||
+                        keyLower == 'name' ||
+                        keyLower == 'customer_name' ||
+                        labelLower.contains('name') ||
+                        labelLower.contains('client');
+                    final isPhoneColEdit = col.dataType == 'PHONE' ||
+                        keyLower.contains('phone') ||
+                        keyLower.contains('mobile') ||
+                        labelLower.contains('phone') ||
+                        labelLower.contains('mobile');
+                    final fieldReadOnly = effectiveReadOnly ||
+                        (!canEditIdentity && (isNameCol || isPhoneColEdit));
 
                     final displayLabel = isLoanTypeCol ? 'Type of Loan' : (isBudgetCol ? 'Amount' : col.label);
 
@@ -13233,7 +13475,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                   width: 90,
                                   child: TextField(
                                     controller: phoneCountryCodeController,
-                                    readOnly: effectiveReadOnly,
+                                    readOnly: identityReadOnly,
                                     keyboardType: TextInputType.phone,
                                     inputFormatters: [
                                       FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
@@ -13243,8 +13485,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                       labelText: 'Code',
                                       hintText: '+91',
                                       border: const OutlineInputBorder(),
-                                      filled: effectiveReadOnly,
-                                      fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
+                                      filled: identityReadOnly,
+                                      fillColor: identityReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
                                     ),
                                   ),
                                 ),
@@ -13252,17 +13494,22 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 Expanded(
                                   child: TextField(
                                     controller: controllers[col.columnKey],
-                                    readOnly: effectiveReadOnly,
+                                    readOnly: identityReadOnly,
                                     keyboardType: TextInputType.phone,
                                     inputFormatters: [
                                       FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(15),
+                                      LengthLimitingTextInputFormatter(
+                                        phoneCountryCodeController.text.replaceAll(RegExp(r'[^0-9]'), '') == '91' ||
+                                                phoneCountryCodeController.text.trim().isEmpty
+                                            ? 10
+                                            : 15,
+                                      ),
                                     ],
                                     decoration: InputDecoration(
                                       hintText: 'Phone number',
                                       border: const OutlineInputBorder(),
-                                      filled: effectiveReadOnly,
-                                      fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
+                                      filled: identityReadOnly,
+                                      fillColor: identityReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
                                     ),
                                   ),
                                 ),
@@ -13271,12 +13518,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                           else
                             TextField(
                               controller: controllers[col.columnKey],
-                              readOnly: effectiveReadOnly,
+                              readOnly: fieldReadOnly,
                               decoration: InputDecoration(
                                 hintText: 'Enter ${col.label.toLowerCase()}',
                                 border: const OutlineInputBorder(),
-                                filled: effectiveReadOnly,
-                                fillColor: effectiveReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
+                                filled: fieldReadOnly,
+                                fillColor: fieldReadOnly ? Colors.grey.withValues(alpha: 0.08) : null,
                               ),
                             ),
                         ],
@@ -13358,6 +13605,75 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     ),
                   ),
 
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Alternative Names',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (!effectiveReadOnly)
+                              TextButton.icon(
+                                onPressed: () => setEditState(() {
+                                  altNameControllers.add(TextEditingController());
+                                }),
+                                icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                                label: const Text('Add Name', style: TextStyle(fontSize: 12)),
+                                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                              ),
+                          ],
+                        ),
+                        if (altNameControllers.isEmpty && effectiveReadOnly)
+                          Text(
+                            'None',
+                            style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                          ),
+                        for (var i = 0; i < altNameControllers.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: altNameControllers[i],
+                                    readOnly: effectiveReadOnly,
+                                    decoration: InputDecoration(
+                                      hintText: 'Alternative name ${i + 1}',
+                                      prefixIcon: const Icon(Icons.person_outline, size: 18),
+                                      border: const OutlineInputBorder(),
+                                      isDense: true,
+                                      filled: effectiveReadOnly,
+                                      fillColor: effectiveReadOnly
+                                          ? Colors.grey.withValues(alpha: 0.08)
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                                if (!effectiveReadOnly) ...[
+                                  const SizedBox(width: 6),
+                                  IconButton(
+                                    tooltip: 'Remove name',
+                                    icon: const Icon(Icons.close_rounded, size: 18),
+                                    onPressed: () {
+                                      final removed = altNameControllers.removeAt(i);
+                                      setEditState(() {});
+                                      removed.dispose();
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
                   // Auto-Listed Documents Checklist for Selected Loan
                   if (isFinserve && selectedLoanType.isNotEmpty)
                     _buildLeadDocChecklistWidget(
@@ -13409,6 +13725,17 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     if (isPhoneCol) {
                       final cc = phoneCountryCodeController.text.trim();
                       final nat = val.replaceAll(RegExp(r'\D'), '');
+                      final ccDigits = digitsOnlyPhone(cc);
+                      if (canEditIdentity &&
+                          !val.contains('*') &&
+                          (ccDigits.isEmpty || ccDigits == '91') &&
+                          nat.isNotEmpty &&
+                          nat.length != 10) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Indian mobile numbers (+91) must be exactly 10 digits.')),
+                        );
+                        return;
+                      }
                       final composed = composeInternationalPhone(
                         countryCode: cc,
                         nationalNumber: nat,
@@ -13417,7 +13744,6 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       customFields[col.columnKey] = composed;
                       customFields['Phone'] = composed;
                       customFields['phone'] = composed;
-                      final ccDigits = digitsOnlyPhone(cc);
                       if (ccDigits.isNotEmpty) {
                         customFields['countryCode'] = ccDigits;
                       }
@@ -13457,6 +13783,11 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       customFields['Loan_Type'] = selectedLoanType;
                     }
                     customFields['loan_documents'] = uploadedDocs.values.toList();
+                  }
+
+                  if (!canEditIdentity) {
+                    name = lead.name;
+                    phone = lead.phone;
                   }
 
                   final phoneDigits = digitsOnlyPhone(phone);
@@ -13505,6 +13836,18 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     customFields['alternatePhone'] = null;
                     customFields['Alternate Phone'] = null;
                     customFields['Secondary Phone'] = null;
+                  }
+
+                  final altNames = altNameControllers
+                      .map((c) => c.text.trim())
+                      .where((s) => s.isNotEmpty)
+                      .toList();
+                  if (altNames.isNotEmpty) {
+                    customFields['alternateNames'] = altNames;
+                    customFields['altName'] = altNames.first;
+                  } else {
+                    customFields['alternateNames'] = null;
+                    customFields['altName'] = null;
                   }
 
                   if (selectedLeadSource == 'With CP') {
@@ -13563,6 +13906,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       cpCountryCodeController.dispose();
       refNameController.dispose();
       for (final c in altPhoneControllers) {
+        c.dispose();
+      }
+      for (final c in altNameControllers) {
         c.dispose();
       }
       for (final c in controllers.values) {
@@ -14574,7 +14920,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     }
   }
 
-  void _updateLeadStatus(
+  Future<void> _updateLeadStatus(
     String leadId,
     String status, {
     String? scheduledDate,
@@ -14586,7 +14932,17 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     int? assignedToId,
     String? notInterestedReason,
     String? notInterestedRemark,
-  }) {
+    String? prospect,
+  }) async {
+    var selectedProspect = prospect;
+    if (selectedProspect == null || selectedProspect.isEmpty) {
+      selectedProspect = await showCrmProspectDialog(
+        context,
+        title: 'Prospect',
+        subtitle: 'Select Cold, Warm, or Hot before updating status.',
+      );
+      if (selectedProspect == null || !mounted) return;
+    }
     context.read<CrmLeadsBloc>().add(
           CrmLeadsLeadStatusUpdated(
             leadId,
@@ -14595,6 +14951,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             scheduledTime: scheduledTime,
             remindBeforeMinutes: remindBeforeMinutes,
             includeRemindBefore: includeRemindBefore,
+            prospect: selectedProspect,
             scheduledVisitAt: scheduledVisitAt,
             remarks: remarks,
             assignedToId: assignedToId,

@@ -157,6 +157,24 @@ leaveRouter.post('/admin/apply', requireAuth, requireFeatureOrParent('LEAVE_APPL
 
 // ─── Admin: leave types ──────────────────────────────────────────────────────
 
+leaveRouter.get('/admin/employees', requireAuth, requireFeatureOrParent('LEAVE_APPLY', 'LEAVE', 'WRITE'), async (_req, res) => {
+  const employees = await prisma.employee.findMany({
+    where: {
+      status: 'ACTIVE',
+      OR: [{ user: null }, { user: { isActive: true, deletedAt: null } }],
+    },
+    include: {
+      generalInfo: { select: { fullName: true, employeeCode: true } },
+    },
+    orderBy: { id: 'asc' },
+  });
+  return res.json(ok(employees.map((e) => ({
+    id: e.id,
+    fullName: e.generalInfo?.fullName ?? `Employee #${e.id}`,
+    employeeCode: e.generalInfo?.employeeCode ?? '',
+  }))));
+});
+
 leaveRouter.get('/admin/types', requireAuth, requireFeatureOrParent('LEAVE_SETTINGS', 'LEAVE', 'READ'), async (_req, res) => {
   const types = await leaveAdminService.listTypes();
   return res.json(ok(types));
@@ -305,7 +323,12 @@ leaveRouter.get('/wfh/eligibility', requireAuth, async (req: Request, res: Respo
     if (employeeId) {
       isEligible = await leaveAdminService.isEmployeeWfhAllowed(employeeId);
     }
-    return res.json(ok({ eligible: isEligible || isAdmin, isSelectedEmployee: isEligible, isAdmin }));
+    const adminCanApply = leaveAdminService.isLeaveAdminRole(role) || req.user?.companyAdminGranted === true;
+    return res.json(ok({
+      eligible: isEligible || adminCanApply,
+      isSelectedEmployee: isEligible,
+      isAdmin: isAdmin || adminCanApply,
+    }));
   } catch (e: any) {
     return res.status(400).json(fail(e.message));
   }
@@ -411,9 +434,9 @@ leaveRouter.post('/wfh/apply', requireAuth, requireFeatureOrParent('LEAVE_APPLY'
     const employeeId = Number(req.user!.employeeId);
     if (!employeeId) return res.status(400).json(fail('Employee ID not found in token'));
     const role = String(req.user?.roleName ?? req.user?.role ?? '').toUpperCase();
-    const isAdmin = ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
     const isAllowed = await leaveAdminService.isEmployeeWfhAllowed(employeeId);
-    if (!isAllowed && !isAdmin) {
+    const adminCanApply = leaveAdminService.isLeaveAdminRole(role) || req.user?.companyAdminGranted === true;
+    if (!isAllowed && !adminCanApply) {
       return res.status(403).json(fail('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.'));
     }
 
@@ -513,8 +536,6 @@ leaveRouter.get('/wfh/my-applications', requireAuth, async (req: Request, res: R
 
 leaveRouter.get('/types', requireAuth, async (req: Request, res: Response) => {
   const employeeId = Number(req.user?.employeeId);
-  const role = String(req.user?.roleName ?? req.user?.role ?? '').toUpperCase();
-  const isAdmin = ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
 
   let isWfhAllowed = false;
   if (employeeId) {
@@ -523,7 +544,9 @@ leaveRouter.get('/types', requireAuth, async (req: Request, res: Response) => {
 
   const types = await prisma.leaveType.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
   const filtered = types.filter((t) => {
-    if (t.code === 'WFH' && !isWfhAllowed && !isAdmin) return false;
+    const role = String(req.user?.roleName ?? req.user?.role ?? '').toUpperCase();
+    const adminCanApply = leaveAdminService.isLeaveAdminRole(role) || req.user?.companyAdminGranted === true;
+    if (t.code === 'WFH' && !isWfhAllowed && !adminCanApply) return false;
     return true;
   });
   return res.json(ok(filtered));

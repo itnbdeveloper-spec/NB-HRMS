@@ -371,6 +371,7 @@ class CrmLead {
   final CrmFollowUp? latestFollowUp;
   final bool? isNri;
   final String? countryCode;
+  final String? prospect;
 
   const CrmLead({
     required this.id,
@@ -404,6 +405,7 @@ class CrmLead {
     this.latestFollowUp,
     this.isNri,
     this.countryCode,
+    this.prospect,
   });
 
   /// True when the lead's phone number is non-Indian (international / NRI).
@@ -482,6 +484,30 @@ class CrmLead {
     }
 
     return result;
+  }
+
+  /// Alternative names stored alongside the main client name.
+  List<String> get alternateNames {
+    final names = <String>[];
+    final seen = <String>{};
+    void addName(String? raw) {
+      final value = (raw ?? '').trim();
+      if (value.isEmpty) return;
+      final key = value.toLowerCase();
+      if (seen.contains(key) || key == name.trim().toLowerCase()) return;
+      seen.add(key);
+      names.add(value);
+    }
+
+    final listRaw = customFields['alternateNames'];
+    if (listRaw is List) {
+      for (final item in listRaw) {
+        addName(item?.toString());
+      }
+    }
+    addName(customFields['altName']?.toString());
+    addName(customFields['alternateName']?.toString());
+    return names;
   }
 
   /// Alternative phone numbers only (excluding primary).
@@ -630,6 +656,7 @@ class CrmLead {
       latestFollowUp: followUp,
       isNri: json['isNri'] as bool?,
       countryCode: json['countryCode']?.toString(),
+      prospect: json['prospect']?.toString(),
     );
   }
 
@@ -801,6 +828,7 @@ class CrmLead {
     DateTime? createdAt,
     DateTime? updatedAt,
     CrmFollowUp? latestFollowUp,
+    String? prospect,
   }) {
     return CrmLead(
       id: id ?? this.id,
@@ -831,6 +859,7 @@ class CrmLead {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       latestFollowUp: latestFollowUp ?? this.latestFollowUp,
+      prospect: prospect ?? this.prospect,
     );
   }
 }
@@ -1204,6 +1233,7 @@ class CrmSettings {
   final List<String> notInterestedReasons;
   /// CNR (Call Not Received) remark dropdown options
   final List<String> cnrRemarks;
+  final List<String> budgetRanges;
   final List<String> leadSources;
   final List<String> referenceTypes;
   final int? siteVisitDeskEmployeeId;
@@ -1256,6 +1286,15 @@ class CrmSettings {
   final List<String> bookingFormTncPage2;
   final List<String> bookingFormOtherInfo;
   final List<String> bookingFormDeclaration;
+
+  static const List<String> defaultBudgetRanges = [
+    'Below 50 Lakh',
+    '50 Lakh - 1 Cr',
+    '1 Cr - 2 Cr',
+    '2 Cr - 3 Cr',
+    '3 Cr - 5 Cr',
+    '5 Cr+',
+  ];
 
   static const List<String> defaultCnrRemarks = [
     'Call Rejected',
@@ -1390,6 +1429,7 @@ class CrmSettings {
       'Others',
     ],
     this.cnrRemarks = defaultCnrRemarks,
+    this.budgetRanges = defaultBudgetRanges,
     this.leadSources = const [
       'Walk IN',
       'Channel Partner',
@@ -1566,6 +1606,7 @@ class CrmSettings {
         'Others',
       ]),
       cnrRemarks: _parseList(json['cnr_remarks'], defaultCnrRemarks),
+      budgetRanges: _parseList(json['budget_ranges'], defaultBudgetRanges),
       leadSources: _parseList(json['lead_sources'], const [
         'Walk IN',
         'Channel Partner',

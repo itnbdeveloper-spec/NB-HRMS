@@ -96,12 +96,26 @@ crmRouter.post('/columns/merge', requireCrmSubmodule('CRM_HEADERS'), crmControll
 crmRouter.put('/columns/:id', requireCrmSubmodule('CRM_HEADERS'), crmController.updateColumn);
 crmRouter.delete('/columns/:id', requireCrmSubmodule('CRM_HEADERS'), crmController.deleteColumn);
 
+// Admin-only operations within CRM (Excel import & export, deletes)
+const crmAdminGuard = (req: any, res: any, next: any) => {
+  if (req.user?.companyAdminGranted) return next();
+  const role = String(req.user?.roleName ?? req.user?.role?.name ?? req.user?.role ?? '').toUpperCase();
+  const isAdmin = ['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'ITADMIN', 'DIRECTOR', 'CEO', 'COMPANY_ADMIN'].some((r) => role.includes(r));
+  if (!isAdmin) {
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden: Administrator privileges required for this action',
+    });
+  }
+  return next();
+};
+
 // Bin (Recycle Bin / Archive)
 crmRouter.get('/bin', requireCrmSubmodule('CRM_BIN'), crmController.getBin);
 crmRouter.post('/bin/restore/:id', requireCrmSubmodule('CRM_BIN'), crmController.restoreFromBin);
 crmRouter.post('/bin/bulk-restore', requireCrmSubmodule('CRM_BIN'), crmController.bulkRestoreFromBin);
-crmRouter.delete('/bin/:id', requireCrmSubmodule('CRM_BIN'), crmController.permanentlyDeleteFromBin);
-crmRouter.post('/bin/bulk-delete', requireCrmSubmodule('CRM_BIN'), crmController.bulkPermanentlyDeleteFromBin);
+crmRouter.delete('/bin/:id', requireCrmSubmodule('CRM_BIN'), crmAdminGuard, crmController.permanentlyDeleteFromBin);
+crmRouter.post('/bin/bulk-delete', requireCrmSubmodule('CRM_BIN'), crmAdminGuard, crmController.bulkPermanentlyDeleteFromBin);
 
 // Settings & Telephony
 crmRouter.get('/settings', requireCrmSubmodule('CRM_SETTINGS'), crmController.getSettings);
@@ -278,20 +292,6 @@ crmRouter.put('/campaigns/:id', generalCrmGuard, crmController.updateCampaign);
 crmRouter.delete('/campaigns/:id', generalCrmGuard, crmController.deleteCampaign);
 crmRouter.post('/campaigns/:id/test-webhook', generalCrmGuard, crmController.testCampaignWebhook);
 
-// Admin-only operations within CRM (Excel import & export)
-const crmAdminGuard = (req: any, res: any, next: any) => {
-  if (req.user?.companyAdminGranted) return next();
-  const role = String(req.user?.roleName ?? req.user?.role?.name ?? req.user?.role ?? '').toUpperCase();
-  const isAdmin = ['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'ITADMIN', 'DIRECTOR', 'CEO', 'COMPANY_ADMIN'].some((r) => role.includes(r));
-  if (!isAdmin) {
-    return res.status(403).json({
-      success: false,
-      message: 'Forbidden: Administrator privileges required for this action',
-    });
-  }
-  return next();
-};
-
 // Leads & Excel
 crmRouter.get('/admin/lead-mine', generalCrmGuard, crmAdminGuard, crmController.getLeadMine);
 crmRouter.get('/leads/export-excel', generalCrmGuard, crmAdminGuard, crmController.exportLeadsExcel);
@@ -347,7 +347,9 @@ crmRouter.post('/admin/wipe-real-estate-presales', generalCrmGuard, crmControlle
 crmRouter.post('/admin/migrate-finserve-loan-tables', generalCrmGuard, crmController.migrateFinserveLoanTables);
 crmRouter.post('/leads/:id/whatsapp', generalCrmGuard, crmController.sendLeadWhatsapp);
 crmRouter.get('/sms/usage', generalCrmGuard, crmController.getSmsUsage);
-crmRouter.delete('/leads/:id', generalCrmGuard, crmController.moveToBin);
+crmRouter.delete('/leads/:id', generalCrmGuard, crmAdminGuard, crmController.moveToBin);
+crmRouter.patch('/leads/:id/prospect', generalCrmGuard, crmController.updateLeadProspect);
+crmRouter.get('/leads/:id/prospect-history', generalCrmGuard, crmController.getLeadProspectHistory);
 crmRouter.patch('/leads/:id/restore', generalCrmGuard, crmController.restoreFromBin);
 crmRouter.put('/leads/:id/application-details', generalCrmGuard, crmController.updateLeadApplicationDetails);
 crmRouter.put('/leads/:id/finserve-pipeline', generalCrmGuard, crmController.updateFinservePipeline);

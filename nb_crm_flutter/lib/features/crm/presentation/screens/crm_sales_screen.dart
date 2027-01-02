@@ -20,6 +20,7 @@ import '../bloc/crm_leads_bloc.dart';
 import '../widgets/crm_scope_selector.dart';
 import '../widgets/crm_telecaller_status_dialog.dart';
 import '../widgets/crm_send_whatsapp_dialog.dart';
+import '../widgets/crm_prospect_dialog.dart';
 import '../../../erp/presentation/project_providers.dart';
 import '../../../erp/presentation/widgets/complete_unit_details_dialog.dart';
 import '../../../erp/domain/project_models.dart';
@@ -1811,7 +1812,9 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
               ),
               icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
               label: const Text('Save & Schedule'),
-              onPressed: () {
+              onPressed: () async {
+                final prospect = await requireCrmProspect(dialogCtx, lead: lead, source: 'STATUS');
+                if (prospect == null) return;
                 Navigator.pop(dialogCtx);
                 final dateIso = selectedDate.toIso8601String().split('T').first;
                 final timeFormatted = selectedTime.format(context);
@@ -1850,6 +1853,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         scheduledDate: dateIso,
                         scheduledTime: timeFormatted,
                         remarks: remarks,
+                        prospect: prospect,
                       ),
                     );
 
@@ -3130,13 +3134,19 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                                 backgroundColor: const Color(0xFF2563EB),
                                 foregroundColor: Colors.white,
                               ),
-                              onPressed: () {
+                              onPressed: () async {
                                 if (noteCtrl.text.trim().isEmpty) return;
+                                String? prospect;
+                                if (newLogType == 'FOLLOW_UP' || newLogType == 'VISIT_DONE') {
+                                  prospect = await requireCrmProspect(context, lead: lead, source: 'STATUS');
+                                  if (prospect == null) return;
+                                }
                                 final authState = context.read<AuthBloc>().state;
                                 final currentUserName = authState.user?.name ?? 'Sales Manager';
                                 final currentUserId = authState.user?.employeeId;
 
                                 final isFollowUp = newLogType == 'FOLLOW_UP';
+                                // prospect already captured above when status changes
                                 final dateIso = selectedFollowUpDate.toIso8601String().split('T').first;
                                 final timeFormatted = selectedFollowUpTime.format(context);
 
@@ -3174,6 +3184,18 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                                           scheduledDate: dateIso,
                                           scheduledTime: timeFormatted,
                                           remarks: noteCtrl.text.trim(),
+                                          prospect: prospect,
+                                        ),
+                                      );
+                                }
+
+                                if (newLogType == 'VISIT_DONE') {
+                                  context.read<CrmLeadsBloc>().add(
+                                        CrmLeadsLeadStatusUpdated(
+                                          lead.id,
+                                          status: 'SITE_VISIT_DONE',
+                                          remarks: noteCtrl.text.trim(),
+                                          prospect: prospect,
                                         ),
                                       );
                                 }
@@ -3181,7 +3203,6 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                                 context.read<CrmLeadsBloc>().add(
                                       CrmLeadsLeadUpdated(lead.id, {
                                         'customFields': updatedCustomFields,
-                                        if (newLogType == 'VISIT_DONE') 'status': 'SITE_VISIT_DONE',
                                       }),
                                     );
 
@@ -3265,7 +3286,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
   // ---------------------------------------------------------------------------
   // Status Change Helper & Status-Specific Modals
   // ---------------------------------------------------------------------------
-  void _handleQuickStatusChange(BuildContext context, CrmLead lead, String newStatus) {
+  Future<void> _handleQuickStatusChange(BuildContext context, CrmLead lead, String newStatus) async {
     if (newStatus == 'CNR') {
       _showCnrModal(context, lead, context.read<CrmLeadsBloc>().state.settings);
       return;
@@ -3315,13 +3336,21 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
       'activityLogs': updatedLogs,
     };
 
-    final Map<String, dynamic> updatePayload = {
-      'status': newStatus,
-      'customFields': updatedCustomFields,
-    };
+    final prospect = await requireCrmProspect(context, lead: lead, source: 'STATUS');
+    if (prospect == null || !context.mounted) return;
 
     context.read<CrmLeadsBloc>().add(
-          CrmLeadsLeadUpdated(lead.id, updatePayload),
+          CrmLeadsLeadStatusUpdated(
+            lead.id,
+            status: newStatus,
+            prospect: prospect,
+            remarks: 'Status changed to $newStatus by $currentUserName',
+          ),
+        );
+    context.read<CrmLeadsBloc>().add(
+          CrmLeadsLeadUpdated(lead.id, {
+            'customFields': updatedCustomFields,
+          }),
         );
   }
 
@@ -3557,7 +3586,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  onPressed: () {
+                  onPressed: () async {
                     final detail = remarkController.text.trim();
                     if (isOther && detail.isEmpty) {
                       setModalState(() {
@@ -3570,6 +3599,8 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         : (detail.isEmpty
                             ? 'CNR: $selectedRemark'
                             : 'CNR: $selectedRemark — $detail');
+                    final prospect = await requireCrmProspect(dialogCtx, lead: lead, source: 'STATUS');
+                    if (prospect == null) return;
                     Navigator.pop(dialogCtx);
                     context.read<CrmLeadsBloc>().add(
                           CrmLeadsLeadStatusUpdated(
@@ -3578,6 +3609,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             scheduledDate: dateStr,
                             scheduledTime: timeStr,
                             remarks: remarks,
+                            prospect: prospect,
                           ),
                         );
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -3777,10 +3809,12 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  onPressed: () {
+                  onPressed: () async {
                     final remarks = remarkController.text.trim().isNotEmpty
                         ? remarkController.text.trim()
                         : 'Visit scheduled.';
+                    final prospect = await requireCrmProspect(dialogCtx, lead: lead, source: 'STATUS');
+                    if (prospect == null) return;
                     Navigator.pop(dialogCtx);
                     context.read<CrmLeadsBloc>().add(
                           CrmLeadsLeadStatusUpdated(
@@ -3790,6 +3824,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             scheduledTime: timeStr,
                             scheduledVisitAt: visitDateTime.toIso8601String(),
                             remarks: remarks,
+                            prospect: prospect,
                           ),
                         );
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -3918,7 +3953,9 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
-              onPressed: () {
+              onPressed: () async {
+                final prospect = await requireCrmProspect(dialogCtx, lead: lead, source: 'STATUS');
+                if (prospect == null) return;
                 Navigator.pop(dialogCtx);
                 final remarks = remarkController.text.trim().isNotEmpty
                     ? remarkController.text.trim()
@@ -3929,6 +3966,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         lead.id,
                         status: 'SITE_VISIT_DONE',
                         remarks: remarks,
+                        prospect: prospect,
                       ),
                     );
 
@@ -4061,7 +4099,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  onPressed: () {
+                  onPressed: () async {
                     final remark = remarkController.text.trim();
                     if (isOthers && remark.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -4069,6 +4107,8 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                       );
                       return;
                     }
+                    final prospect = await requireCrmProspect(dialogCtx, lead: lead, source: 'STATUS');
+                    if (prospect == null) return;
                     Navigator.pop(dialogCtx);
                     context.read<CrmLeadsBloc>().add(
                           CrmLeadsLeadStatusUpdated(
@@ -4076,6 +4116,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             status: 'NOT_INTERESTED',
                             notInterestedReason: selectedReason,
                             notInterestedRemark: remark.isNotEmpty ? remark : null,
+                            prospect: prospect,
                           ),
                         );
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -4185,7 +4226,9 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
-              onPressed: () {
+              onPressed: () async {
+                final prospect = await requireCrmProspect(dialogCtx, lead: lead, source: 'STATUS');
+                if (prospect == null) return;
                 Navigator.pop(dialogCtx);
                 final remarks = remarkCtrl.text.trim();
                 context.read<CrmLeadsBloc>().add(
@@ -4193,6 +4236,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         lead.id,
                         status: 'INTERESTED',
                         remarks: remarks.isNotEmpty ? remarks : null,
+                        prospect: prospect,
                       ),
                     );
                 ScaffoldMessenger.of(context).showSnackBar(

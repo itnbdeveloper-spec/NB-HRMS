@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -501,6 +500,9 @@ class _ApplyOnBehalfDialogState extends State<_ApplyOnBehalfDialog> {
   bool _uploadingDoc = false;
   String? _documentUrl;
   String? _documentName;
+  List<Map<String, dynamic>> _employees = [];
+  bool _loadingEmployees = true;
+  String? _employeesError;
 
   LeaveType? get _selectedType {
     if (_leaveTypeId == null) return null;
@@ -517,6 +519,35 @@ class _ApplyOnBehalfDialogState extends State<_ApplyOnBehalfDialog> {
     if (widget.presetEmployeeId != null) {
       _employeeIdCtrl.text = '${widget.presetEmployeeId}';
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadEmployees());
+  }
+
+  Future<void> _loadEmployees() async {
+    try {
+      final repo = widget.parentRef?.read(leaveRepositoryProvider) ??
+          context.read<LeaveRepository>();
+      final employees = await repo.getAdminEmployees();
+      if (!mounted) return;
+      setState(() {
+        _employees = employees;
+        _loadingEmployees = false;
+        _employeesError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingEmployees = false;
+        _employeesError = '$e';
+      });
+    }
+  }
+
+  String _employeeLabel(Map<String, dynamic> employee) {
+    final name = (employee['fullName'] ?? employee['name'] ?? 'Employee').toString();
+    final code = (employee['employeeCode'] ?? '').toString();
+    final id = employee['id']?.toString() ?? '';
+    if (code.isNotEmpty) return '$name · $code';
+    return '$name · #$id';
   }
 
   @override
@@ -528,7 +559,7 @@ class _ApplyOnBehalfDialogState extends State<_ApplyOnBehalfDialog> {
 
   String? _validate() {
     final empId = int.tryParse(_employeeIdCtrl.text.trim());
-    if (empId == null || empId <= 0) return 'Enter a valid employee ID.';
+    if (empId == null || empId <= 0) return 'Select an employee.';
     if (_leaveTypeId == null) return 'Select a leave type.';
     if (_fromDate == null) return 'Select from date.';
     if (!_isHalfDay && _toDate == null) return 'Select to date.';
@@ -674,15 +705,42 @@ class _ApplyOnBehalfDialogState extends State<_ApplyOnBehalfDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                controller: _employeeIdCtrl,
-                enabled: widget.presetEmployeeId == null,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: _styledInput('Employee ID *', isDark).copyWith(
-                  hintText: 'Numeric employee ID',
+              if (_loadingEmployees)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                )
+              else if (_employeesError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Could not load employees: $_employeesError',
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                  ),
+                )
+              else
+                NbSearchableDropdown<int>(
+                  value: int.tryParse(_employeeIdCtrl.text.trim()),
+                  enabled: widget.presetEmployeeId == null,
+                  items: _employees
+                      .map((e) => int.tryParse('${e['id']}'))
+                      .whereType<int>()
+                      .toList(),
+                  itemLabel: (id) {
+                    final match = _employees.cast<Map<String, dynamic>?>().firstWhere(
+                          (e) => int.tryParse('${e?['id']}') == id,
+                          orElse: () => null,
+                        );
+                    return match == null ? 'Employee #$id' : _employeeLabel(match);
+                  },
+                  hint: 'Select employee',
+                  label: 'Employee *',
+                  decoration: _styledInput('Employee *', isDark),
+                  onChanged: (id) {
+                    if (id == null) return;
+                    setState(() => _employeeIdCtrl.text = '$id');
+                  },
                 ),
-              ),
               const SizedBox(height: 12),
               NbDropdownButtonFormField<String>(
                 initialValue: _leaveTypeId,

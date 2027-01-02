@@ -202,7 +202,7 @@ class _MonthlyOverviewCardState extends State<_MonthlyOverviewCard> {
                     _chip(
                       context,
                       'Payable days',
-                      '${attendance['payableDays']} (cal ${attendance['daysInMonth'] ?? '—'} − Sun ${attendance['sundayCount'] ?? 0})',
+                      '${attendance['payableDays']} (cal ${attendance['daysInMonth'] ?? '—'} − week off ${attendance['sundayCount'] ?? 0})',
                     ),
                   _chip(context, 'Working hours', '${attendance['totalWorkingHours'] ?? 0}h'),
                   _chip(context, 'Late', '${attendance['lateDays'] ?? 0}'),
@@ -288,7 +288,7 @@ class _MonthlyOverviewCardState extends State<_MonthlyOverviewCard> {
                 const SizedBox(height: 8),
                 Text(
                   'Calculated on basis of ${breakdown['payableDays'] ?? breakdown['daysInMonth'] ?? 0} payable days'
-                  ' (${breakdown['daysInMonth'] ?? 0} calendar − ${breakdown['sundayCount'] ?? 0} Sundays)',
+                  ' (${breakdown['daysInMonth'] ?? 0} calendar − ${breakdown['sundayCount'] ?? 0} weekly offs)',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

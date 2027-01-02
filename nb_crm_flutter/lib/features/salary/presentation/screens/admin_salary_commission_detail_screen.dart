@@ -169,7 +169,7 @@ class AdminSalaryCommissionDetailScreen extends ConsumerWidget {
                     items: const [
                       DropdownMenuItem(
                         value: 'WORKING_DAYS_26_27',
-                        child: Text('Working days (26/27 — exclude Sundays)'),
+                        child: Text('Working days (26/27 — exclude weekly offs)'),
                       ),
                       DropdownMenuItem(
                         value: 'CALENDAR_30_31',
@@ -197,7 +197,7 @@ class AdminSalaryCommissionDetailScreen extends ConsumerWidget {
                   Text(
                     pc.payableDaysMode == 'CALENDAR_30_31'
                         ? 'Salary day basis: Calendar days (30/31)'
-                        : 'Salary day basis: Working days (26/27 — exclude Sundays)',
+                        : 'Salary day basis: Working days (26/27 — exclude weekly offs)',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,

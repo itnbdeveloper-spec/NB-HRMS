@@ -535,5 +535,11 @@ export const leaveAdminService = {
     const allowed = await this.getWfhAllowedEmployeeIds();
     return allowed.includes(employeeId);
   },
+
+  isLeaveAdminRole(role?: string | null): boolean {
+    const r = String(role ?? '').toUpperCase().replace(/[\s_-]+/g, '');
+    return ['ADMIN', 'SUPERADMIN', 'SYSTEMADMIN', 'SYSTEMADMINISTRATOR', 'ITADMIN', 'HR', 'HRMANAGER'].includes(r)
+      || r.includes('ADMIN');
+  },
 };
 
